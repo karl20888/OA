@@ -15,7 +15,7 @@
           placeholder="按流程过滤"
           clearable
           style="width:180px"
-          @change="load"
+          @change="onFilterChange"
         >
           <el-option
             v-for="k in PROCESS_KEYS"
@@ -26,7 +26,7 @@
         </el-select>
         <el-radio-group
           v-model="scope"
-          @change="load"
+          @change="onFilterChange"
         >
           <el-radio-button value="mine">
             我的
@@ -141,6 +141,18 @@
           width="180"
         />
       </el-table>
+
+      <el-pagination
+        v-model:current-page="page"
+        v-model:page-size="pageSize"
+        :total="total"
+        :page-sizes="[10, 20, 50, 100]"
+        layout="total, sizes, prev, pager, next"
+        background
+        class="pager"
+        @current-change="load"
+        @size-change="onSizeChange"
+      />
     </div>
 
     <ApprovalDrawer
@@ -186,6 +198,10 @@ const rows    = ref<GenericRow[]>([])
 const scope   = ref<'mine' | 'all'>('mine')
 const processKey = ref<string>('')
 
+const page     = ref(1)
+const pageSize = ref(20)
+const total    = ref(0)
+
 const { nameOf, preload } = useUserNames()
 const drawerVisible    = ref(false)
 const drawerInstanceId = ref<string>('')
@@ -193,16 +209,24 @@ const drawerInstanceId = ref<string>('')
 async function load() {
   loading.value = true
   try {
-    rows.value = await http.get<any, GenericRow[]>('/biz/records', {
+    const res = await http.get<any, { records: GenericRow[]; total: number }>('/biz/records', {
       params: {
         scope: scope.value,
         processKey: processKey.value || undefined,
-        limit: 200,
+        page: page.value,
+        pageSize: pageSize.value,
       },
     })
+    rows.value  = res.records || []
+    total.value = res.total || 0
     preload(rows.value.map(r => r.applicantId).filter((x): x is number => x != null))
   } finally { loading.value = false }
 }
+
+// 过滤变更（切流程 / 切 mine|all）回到第 1 页
+function onFilterChange() { page.value = 1; load() }
+// 改每页大小回到第 1 页
+function onSizeChange() { page.value = 1; load() }
 
 function goDetail(row: GenericRow) {
   drawerInstanceId.value = row.instanceId
@@ -237,4 +261,5 @@ onActivated(load)
 .link { color: var(--brand-primary); cursor: pointer; }
 .muted { color: $text-tertiary; }
 .vars-desc { :deep(.el-descriptions__label) { width: 110px; } }
+.pager { margin-top: $sp-3; display: flex; justify-content: flex-end; }
 </style>
