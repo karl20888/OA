@@ -165,6 +165,90 @@ fn forward_auth(headers: &HeaderMap) -> Option<String> {
         .map(|s| s.to_string())
 }
 
+/// 读端 IDOR 数据范围校验：当前用户须为以下之一才可读该实例详情/历史/评论：
+///   - 管理员（super_admin / admin 角色，短路放行，避免运维查不了任意实例）
+///   - 被抄送人（flow_cc 存在 cc_user_id = user.user_id AND instance_id = id）
+///   - 发起人（实例详情 startUserId == user.user_id）
+///   - 历史受理人（history 任一 assignee == user.user_id）
+///
+/// 任一不满足 → AppError::Forbidden（→403）。
+///
+/// 注：AuthUser 不带 perms 字段（仅 user_id/username），故通配权限短路改为直查
+/// sys_user_role 的管理员角色（口径与 oa-org repo::ensure_perm 的 super_admin 直通一致）。
+async fn ensure_instance_readable(
+    st: &FlowState,
+    user: &AuthUser,
+    id: &str,
+    auth: Option<&str>,
+) -> AppResult<()> {
+    let me = user.user_id;
+
+    // ① 管理员短路：super_admin / admin 直接放行（与 ensure_perm 的 super_admin 直通同义）
+    let is_admin: i64 = sqlx::query_scalar(
+        "SELECT EXISTS(SELECT 1 FROM sys_user_role
+         WHERE user_id = ? AND role_code IN ('super_admin', 'admin'))",
+    )
+    .bind(me)
+    .fetch_one(&st.pool)
+    .await?;
+    if is_admin != 0 {
+        return Ok(());
+    }
+
+    // ② 被抄送人（本地表，最便宜，先查）
+    let cc_hit: i64 = sqlx::query_scalar(
+        "SELECT EXISTS(SELECT 1 FROM flow_cc WHERE instance_id = ? AND cc_user_id = ?)",
+    )
+    .bind(id)
+    .bind(me)
+    .fetch_one(&st.pool)
+    .await?;
+    if cc_hit != 0 {
+        return Ok(());
+    }
+
+    // ③ 发起人：拉实例详情看 startUserId
+    let detail = st
+        .client
+        .get_json(
+            &format!("/api/internal/v1/flow-engine/instances/{}", urlencode(id)),
+            auth,
+        )
+        .await?;
+    let start_user = detail
+        .get("startUserId")
+        .and_then(|v| v.as_str())
+        .and_then(|s| s.parse::<i64>().ok());
+    if start_user == Some(me) {
+        return Ok(());
+    }
+
+    // ④ 历史受理人：history 任一 assignee == me
+    let hist = st
+        .client
+        .get_json(
+            &format!(
+                "/api/internal/v1/flow-engine/instances/{}/history",
+                urlencode(id)
+            ),
+            auth,
+        )
+        .await?;
+    let me_str = me.to_string();
+    let acted = hist
+        .as_array()
+        .map(|arr| {
+            arr.iter()
+                .any(|h| h.get("assignee").and_then(|a| a.as_str()) == Some(me_str.as_str()))
+        })
+        .unwrap_or(false);
+    if acted {
+        return Ok(());
+    }
+
+    Err(AppError::Forbidden)
+}
+
 // ───── handlers ─────
 
 async fn health(State(st): State<FlowState>) -> AppResult<ApiResponse<Value>> {
@@ -315,14 +399,16 @@ async fn search_instances(
 async fn get_instance(
     State(st): State<FlowState>,
     headers: HeaderMap,
-    _user: AuthUser,
+    user: AuthUser,
     Path(id): Path<String>,
 ) -> AppResult<ApiResponse<Value>> {
+    let auth = forward_auth(&headers);
+    ensure_instance_readable(&st, &user, &id, auth.as_deref()).await?;
     let out = st
         .client
         .get_json(
             &format!("/api/internal/v1/flow-engine/instances/{}", urlencode(&id)),
-            forward_auth(&headers).as_deref(),
+            auth.as_deref(),
         )
         .await?;
     Ok(ApiResponse::ok(out))
@@ -331,9 +417,11 @@ async fn get_instance(
 async fn instance_history(
     State(st): State<FlowState>,
     headers: HeaderMap,
-    _user: AuthUser,
+    user: AuthUser,
     Path(id): Path<String>,
 ) -> AppResult<ApiResponse<Value>> {
+    let auth = forward_auth(&headers);
+    ensure_instance_readable(&st, &user, &id, auth.as_deref()).await?;
     let out = st
         .client
         .get_json(
@@ -341,7 +429,7 @@ async fn instance_history(
                 "/api/internal/v1/flow-engine/instances/{}/history",
                 urlencode(&id)
             ),
-            forward_auth(&headers).as_deref(),
+            auth.as_deref(),
         )
         .await?;
     Ok(ApiResponse::ok(out))
@@ -350,9 +438,11 @@ async fn instance_history(
 async fn instance_comments(
     State(st): State<FlowState>,
     headers: HeaderMap,
-    _user: AuthUser,
+    user: AuthUser,
     Path(id): Path<String>,
 ) -> AppResult<ApiResponse<Value>> {
+    let auth = forward_auth(&headers);
+    ensure_instance_readable(&st, &user, &id, auth.as_deref()).await?;
     let out = st
         .client
         .get_json(
@@ -360,7 +450,7 @@ async fn instance_comments(
                 "/api/internal/v1/flow-engine/instances/{}/comments",
                 urlencode(&id)
             ),
-            forward_auth(&headers).as_deref(),
+            auth.as_deref(),
         )
         .await?;
     Ok(ApiResponse::ok(out))
