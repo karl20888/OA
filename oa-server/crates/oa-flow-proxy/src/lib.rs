@@ -256,6 +256,31 @@ async fn start_instance(
         .and_then(|v| v.as_array())
         .map(|arr| arr.iter().filter_map(|x| x.as_i64()).collect())
         .unwrap_or_default();
+    // 角色抄送（方案 B）：前端可传 ccRoleCodes（角色 code 数组），后端展开为 userIds 并入抄送名单。
+    // 复用「发起时一次性抄送」机制；与节点级"办结抄送"等价（P1 时机简化，详见 spec#2 §8 取舍）。
+    // SQL 与 oa-org resolve.rs::resolve_role 口径一致：sys_user_role.role_code 直存角色 code。
+    let cc_role_codes: Vec<String> = body
+        .get("ccRoleCodes")
+        .and_then(|v| v.as_array())
+        .map(|arr| {
+            arr.iter()
+                .filter_map(|x| x.as_str().map(|s| s.to_string()))
+                .collect()
+        })
+        .unwrap_or_default();
+    for code in &cc_role_codes {
+        // 角色 code → 该角色全部启用用户 id（与 candidate.role 解析口径一致）。
+        let ids: Vec<i64> = sqlx::query_scalar(
+            "SELECT u.id FROM sys_user u
+             INNER JOIN sys_user_role ur ON u.id = ur.user_id
+             WHERE ur.role_code = ? AND u.status = 1 AND u.deleted_at IS NULL",
+        )
+        .bind(code)
+        .fetch_all(&st.pool)
+        .await
+        .unwrap_or_default();
+        cc_user_ids.extend(ids);
+    }
     // 去重 + 限量：抄送名单来自前端,封顶 50 条防资源放大(逐条 INSERT)。
     cc_user_ids.sort_unstable();
     cc_user_ids.dedup();
@@ -267,6 +292,7 @@ async fn start_instance(
         .to_string();
     if let Some(obj) = body.as_object_mut() {
         obj.remove("ccUserIds");
+        obj.remove("ccRoleCodes");
         // 申请人身份只能由 AuthUser(已鉴权的登录态)决定,**无条件覆盖**前端传入,
         // 否则任意登录用户可在 body 里塞 applicantId 冒充他人发起流程(越权伪造)。
         obj.insert("applicantId".into(), json!(user.user_id));
