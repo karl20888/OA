@@ -125,6 +125,8 @@ export interface StartInstanceRequest {
   formData?: Record<string, any>
   /** 抄送用户 id 列表（契约 C3）；为空则行为不变。 */
   ccUserIds?: number[]
+  /** 抄送角色 code 列表（spec#2 P1 方案B）；后端展开为用户写 flow_cc，不转发 Java。 */
+  ccRoleCodes?: string[]
 }
 
 export interface CompleteTaskRequest {
