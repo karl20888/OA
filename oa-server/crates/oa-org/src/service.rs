@@ -426,6 +426,20 @@ impl OrgService {
     pub async fn dept_ids_under(&self, dept_id: i64) -> AppResult<Vec<i64>> {
         repo::dept_ids_under(&self.pool, dept_id).await
     }
+
+    /// 批量取用户姓名（C2）：按 id 列表返回 (id, username, nickname, realName)。
+    pub async fn users_names(&self, ids: &[i64]) -> AppResult<Vec<UserNameDTO>> {
+        Ok(repo::users_names_by_ids(&self.pool, ids)
+            .await?
+            .into_iter()
+            .map(|(id, username, nickname, real_name)| UserNameDTO {
+                id,
+                username,
+                nickname,
+                real_name,
+            })
+            .collect())
+    }
 }
 
 fn build_perm_tree(flat: Vec<PermissionDTO>) -> Vec<PermissionDTO> {

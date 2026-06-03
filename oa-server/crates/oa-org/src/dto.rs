@@ -316,3 +316,14 @@ pub struct DeptMoveReq {
 pub struct RoleGrantReq {
     pub perm_codes: Vec<String>,
 }
+
+// ───── User names（C2 批量姓名）─────
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UserNameDTO {
+    pub id: i64,
+    pub username: String,
+    pub nickname: Option<String>,
+    pub real_name: Option<String>,
+}

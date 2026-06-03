@@ -907,3 +907,50 @@ pub async fn ensure_perm(pool: &DbPool, user_id: i64, perm_code: &str) -> AppRes
         Err(AppError::Forbidden)
     }
 }
+
+/// 构造 IN 子句占位符串：n=3 → "?,?,?"；n=0 → ""（调用方需自行短路空集）。
+pub fn build_in_placeholders(n: usize) -> String {
+    std::iter::repeat_n("?", n).collect::<Vec<_>>().join(",")
+}
+
+/// 按 id 批量取用户姓名信息：(id, username, nickname, real_name)。
+/// 空集直接返回空 Vec（不发 SQL，避免 `IN ()` 语法错）。
+pub async fn users_names_by_ids(
+    pool: &DbPool,
+    ids: &[i64],
+) -> AppResult<Vec<(i64, String, Option<String>, Option<String>)>> {
+    if ids.is_empty() {
+        return Ok(vec![]);
+    }
+    let sql = format!(
+        "SELECT id, username, nickname, real_name FROM sys_user
+         WHERE deleted_at IS NULL AND id IN ({})
+         ORDER BY id",
+        build_in_placeholders(ids.len())
+    );
+    let mut q = sqlx::query_as::<_, (i64, String, Option<String>, Option<String>)>(&sql);
+    for id in ids {
+        q = q.bind(id);
+    }
+    Ok(q.fetch_all(pool).await?)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::build_in_placeholders;
+
+    #[test]
+    fn placeholders_zero_is_empty() {
+        assert_eq!(build_in_placeholders(0), "");
+    }
+
+    #[test]
+    fn placeholders_one() {
+        assert_eq!(build_in_placeholders(1), "?");
+    }
+
+    #[test]
+    fn placeholders_three() {
+        assert_eq!(build_in_placeholders(3), "?,?,?");
+    }
+}

@@ -70,12 +70,15 @@ pub fn build_app(cfg: &AppConfig, pool: DbPool) -> Router {
 
     // /flow/delegates 委托 CRUD（Rust 本地业务），与 flow-proxy 合并到同一 /flow 前缀
     // /flow/drafts + /flow/forms 流程草稿 / 表单 schema CRUD（Rust 本地业务）
-    let flow_router = oa_flow_proxy::router(flow_cli.clone())
-        .nest("/delegates", delegate_router(pool.clone()))
-        .merge(oa_flow_proxy::draft_router(oa_flow_proxy::DraftState {
-            pool: pool.clone(),
-            client: flow_cli,
-        }));
+    let flow_router = oa_flow_proxy::router(oa_flow_proxy::FlowState {
+        client: flow_cli.clone(),
+        pool: pool.clone(),
+    })
+    .nest("/delegates", delegate_router(pool.clone()))
+    .merge(oa_flow_proxy::draft_router(oa_flow_proxy::DraftState {
+        pool: pool.clone(),
+        client: flow_cli,
+    }));
 
     let api_v1 = Router::new()
         .route("/healthz", get(|| async { Json(json!({"status":"ok"})) }))

@@ -11,7 +11,7 @@ CREATE TABLE IF NOT EXISTS sys_notification (
   content     TEXT,                                      -- 正文，可空
   link        TEXT,                                      -- 关联前端路由（点击跳转），可空
   is_read     INTEGER NOT NULL DEFAULT 0,                -- 0未读 1已读
-  read_at     TEXT,                                      -- 已读时间，可空
+  read_at     VARCHAR(191),                                      -- 已读时间，可空
   created_at  VARCHAR(191) NOT NULL DEFAULT (CURRENT_TIMESTAMP)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 

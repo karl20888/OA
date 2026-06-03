@@ -7,18 +7,27 @@
 pub mod draft;
 
 use axum::{
-    extract::{Path, State},
+    extract::{Path, Query, State},
     http::HeaderMap,
     routing::{get, post},
     Json, Router,
 };
 use oa_auth::AuthUser;
 use oa_common::{ApiResponse, AppError, AppResult};
+use oa_infra::DbPool;
 use reqwest::header::AUTHORIZATION;
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
+use sqlx::FromRow;
 
 pub use draft::{draft_router, DraftState};
+
+/// flow 主路由的组合状态：透传用 client + 本地 cc 写库用 pool。
+#[derive(Clone)]
+pub struct FlowState {
+    pub client: FlowClient,
+    pub pool: DbPool,
+}
 
 #[derive(Clone)]
 pub struct FlowClient {
@@ -118,7 +127,7 @@ impl FlowClient {
 
 // ───── 路由 ─────
 
-pub fn router(client: FlowClient) -> Router {
+pub fn router(state: FlowState) -> Router {
     Router::new()
         .route("/health", get(health))
         .route("/definitions", get(list_definitions))
@@ -128,6 +137,7 @@ pub fn router(client: FlowClient) -> Router {
         .route("/instances/search", post(search_instances))
         .route("/instances/:id", get(get_instance))
         .route("/instances/:id/history", get(instance_history))
+        .route("/instances/:id/comments", get(instance_comments))
         .route("/instances/:id/withdraw", post(withdraw_instance))
         .route("/instances/:id/terminate", post(terminate_instance))
         .route("/tasks/search", post(search_tasks))
@@ -141,7 +151,11 @@ pub fn router(client: FlowClient) -> Router {
         .route("/tasks/:id/claim", post(claim_task))
         .route("/tasks/:id/countersign", post(countersign_task))
         .route("/tasks/:id/return", post(return_task))
-        .with_state(client)
+        // ── flow_cc 抄送（本地业务，C3）──
+        .route("/cc", get(cc_list))
+        .route("/cc/unread-count", get(cc_unread_count))
+        .route("/cc/:id/read", post(cc_read))
+        .with_state(state)
 }
 
 fn forward_auth(headers: &HeaderMap) -> Option<String> {
@@ -153,8 +167,8 @@ fn forward_auth(headers: &HeaderMap) -> Option<String> {
 
 // ───── handlers ─────
 
-async fn health(State(client): State<FlowClient>) -> AppResult<ApiResponse<Value>> {
-    Ok(ApiResponse::ok(client.ping().await?))
+async fn health(State(st): State<FlowState>) -> AppResult<ApiResponse<Value>> {
+    Ok(ApiResponse::ok(st.client.ping().await?))
 }
 
 #[derive(Debug, Deserialize)]
@@ -165,7 +179,7 @@ struct DefinitionListQuery {
 }
 
 async fn list_definitions(
-    State(client): State<FlowClient>,
+    State(st): State<FlowState>,
     headers: HeaderMap,
     _user: AuthUser,
     axum::extract::Query(q): axum::extract::Query<DefinitionListQuery>,
@@ -183,19 +197,21 @@ async fn list_definitions(
         path.push_str("keyword=");
         path.push_str(&urlencode(&k));
     }
-    let body = client
+    let body = st
+        .client
         .get_json(&path, forward_auth(&headers).as_deref())
         .await?;
     Ok(ApiResponse::ok(body))
 }
 
 async fn get_definition(
-    State(client): State<FlowClient>,
+    State(st): State<FlowState>,
     headers: HeaderMap,
     _user: AuthUser,
     Path(key): Path<String>,
 ) -> AppResult<ApiResponse<Value>> {
-    let body = client
+    let body = st
+        .client
         .get_json(
             &format!(
                 "/api/internal/v1/flow-engine/definitions/{}",
@@ -208,12 +224,13 @@ async fn get_definition(
 }
 
 async fn deploy_definition(
-    State(client): State<FlowClient>,
+    State(st): State<FlowState>,
     headers: HeaderMap,
     _user: AuthUser,
     Json(body): Json<Value>,
 ) -> AppResult<ApiResponse<Value>> {
-    let out = client
+    let out = st
+        .client
         .post_json(
             "/api/internal/v1/flow-engine/deployments",
             body,
@@ -224,7 +241,7 @@ async fn deploy_definition(
 }
 
 async fn start_instance(
-    State(client): State<FlowClient>,
+    State(st): State<FlowState>,
     headers: HeaderMap,
     user: AuthUser,
     Json(mut body): Json<Value>,
@@ -233,7 +250,19 @@ async fn start_instance(
     if !body.is_object() {
         body = json!({});
     }
+    // 抄送名单（C3）：从请求体取出后移除，不转发给 Java（Flowable 不认）。
+    let cc_user_ids: Vec<i64> = body
+        .get("ccUserIds")
+        .and_then(|v| v.as_array())
+        .map(|arr| arr.iter().filter_map(|x| x.as_i64()).collect())
+        .unwrap_or_default();
+    let process_key_for_cc = body
+        .get("processKey")
+        .and_then(|v| v.as_str())
+        .unwrap_or("")
+        .to_string();
     if let Some(obj) = body.as_object_mut() {
+        obj.remove("ccUserIds");
         // 申请人身份只能由 AuthUser(已鉴权的登录态)决定,**无条件覆盖**前端传入,
         // 否则任意登录用户可在 body 里塞 applicantId 冒充他人发起流程(越权伪造)。
         obj.insert("applicantId".into(), json!(user.user_id));
@@ -262,23 +291,67 @@ async fn start_instance(
             );
         }
     }
-    let out = client
+    let out = st
+        .client
         .post_json(
             "/api/internal/v1/flow-engine/instances",
             body,
             forward_auth(&headers).as_deref(),
         )
         .await?;
+
+    // 发起成功 → 批量写抄送（失败不影响发起结果，仅记日志）。
+    if !cc_user_ids.is_empty() {
+        let instance_id = out
+            .get("instanceId")
+            .or_else(|| out.get("id"))
+            .and_then(|v| v.as_str())
+            .unwrap_or("")
+            .to_string();
+        let title = out
+            .get("processName")
+            .and_then(|v| v.as_str())
+            .filter(|s| !s.is_empty())
+            .map(|s| s.to_string())
+            .or_else(|| {
+                out.get("processKey")
+                    .and_then(|v| v.as_str())
+                    .map(|s| s.to_string())
+            })
+            .unwrap_or_else(|| process_key_for_cc.clone());
+        let process_key = out
+            .get("processKey")
+            .and_then(|v| v.as_str())
+            .map(|s| s.to_string())
+            .unwrap_or(process_key_for_cc);
+        for cc in &cc_user_ids {
+            if let Err(e) = sqlx::query(
+                "INSERT INTO flow_cc(instance_id, process_key, title, cc_user_id, from_user_id)
+                 VALUES (?, ?, ?, ?, ?)",
+            )
+            .bind(&instance_id)
+            .bind(&process_key)
+            .bind(&title)
+            .bind(cc)
+            .bind(user.user_id)
+            .execute(&st.pool)
+            .await
+            {
+                tracing::warn!("写 flow_cc 失败 instance={instance_id} cc={cc}: {e}");
+            }
+        }
+    }
     Ok(ApiResponse::ok(out))
 }
 
 async fn search_instances(
-    State(client): State<FlowClient>,
+    State(st): State<FlowState>,
     headers: HeaderMap,
     _user: AuthUser,
     Json(body): Json<Value>,
 ) -> AppResult<ApiResponse<Value>> {
-    let out = client
+    let out = st
+        .client
         .post_json(
             "/api/internal/v1/flow-engine/instances/search",
             body,
@@ -289,12 +362,13 @@ async fn search_instances(
 }
 
 async fn get_instance(
-    State(client): State<FlowClient>,
+    State(st): State<FlowState>,
     headers: HeaderMap,
     _user: AuthUser,
     Path(id): Path<String>,
 ) -> AppResult<ApiResponse<Value>> {
-    let out = client
+    let out = st
+        .client
         .get_json(
             &format!("/api/internal/v1/flow-engine/instances/{}", urlencode(&id)),
             forward_auth(&headers).as_deref(),
@@ -304,12 +378,13 @@ async fn get_instance(
 }
 
 async fn instance_history(
-    State(client): State<FlowClient>,
+    State(st): State<FlowState>,
     headers: HeaderMap,
     _user: AuthUser,
     Path(id): Path<String>,
 ) -> AppResult<ApiResponse<Value>> {
-    let out = client
+    let out = st
+        .client
         .get_json(
             &format!(
                 "/api/internal/v1/flow-engine/instances/{}/history",
@@ -321,14 +396,34 @@ async fn instance_history(
     Ok(ApiResponse::ok(out))
 }
 
+async fn instance_comments(
+    State(st): State<FlowState>,
+    headers: HeaderMap,
+    _user: AuthUser,
+    Path(id): Path<String>,
+) -> AppResult<ApiResponse<Value>> {
+    let out = st
+        .client
+        .get_json(
+            &format!(
+                "/api/internal/v1/flow-engine/instances/{}/comments",
+                urlencode(&id)
+            ),
+            forward_auth(&headers).as_deref(),
+        )
+        .await?;
+    Ok(ApiResponse::ok(out))
+}
+
 async fn withdraw_instance(
-    State(client): State<FlowClient>,
+    State(st): State<FlowState>,
     headers: HeaderMap,
     _user: AuthUser,
     Path(id): Path<String>,
     Json(body): Json<Value>,
 ) -> AppResult<ApiResponse<Value>> {
-    let out = client
+    let out = st
+        .client
         .post_json(
             &format!(
                 "/api/internal/v1/flow-engine/instances/{}/withdraw",
@@ -342,13 +437,14 @@ async fn withdraw_instance(
 }
 
 async fn terminate_instance(
-    State(client): State<FlowClient>,
+    State(st): State<FlowState>,
     headers: HeaderMap,
     _user: AuthUser,
     Path(id): Path<String>,
     Json(body): Json<Value>,
 ) -> AppResult<ApiResponse<Value>> {
-    let out = client
+    let out = st
+        .client
         .post_json(
             &format!(
                 "/api/internal/v1/flow-engine/instances/{}/terminate",
@@ -362,12 +458,13 @@ async fn terminate_instance(
 }
 
 async fn search_tasks(
-    State(client): State<FlowClient>,
+    State(st): State<FlowState>,
     headers: HeaderMap,
     _user: AuthUser,
     Json(body): Json<Value>,
 ) -> AppResult<ApiResponse<Value>> {
-    let out = client
+    let out = st
+        .client
         .post_json(
             "/api/internal/v1/flow-engine/tasks/search",
             body,
@@ -379,7 +476,7 @@ async fn search_tasks(
 
 /// 便捷端点：直接查"我的待办"（自动注入 candidateUser = me）
 async fn search_todo_tasks(
-    State(client): State<FlowClient>,
+    State(st): State<FlowState>,
     headers: HeaderMap,
     user: AuthUser,
     Json(mut body): Json<Value>,
@@ -394,7 +491,8 @@ async fn search_todo_tasks(
         obj.entry("includeFinished".to_string())
             .or_insert(json!(false));
     }
-    let out = client
+    let out = st
+        .client
         .post_json(
             "/api/internal/v1/flow-engine/tasks/search",
             body,
@@ -405,13 +503,14 @@ async fn search_todo_tasks(
 }
 
 async fn complete_task(
-    State(client): State<FlowClient>,
+    State(st): State<FlowState>,
     headers: HeaderMap,
     _user: AuthUser,
     Path(id): Path<String>,
     Json(body): Json<Value>,
 ) -> AppResult<ApiResponse<Value>> {
-    let out = client
+    let out = st
+        .client
         .post_json(
             &format!(
                 "/api/internal/v1/flow-engine/tasks/{}/complete",
@@ -425,13 +524,14 @@ async fn complete_task(
 }
 
 async fn reject_task(
-    State(client): State<FlowClient>,
+    State(st): State<FlowState>,
     headers: HeaderMap,
     _user: AuthUser,
     Path(id): Path<String>,
     Json(body): Json<Value>,
 ) -> AppResult<ApiResponse<Value>> {
-    let out = client
+    let out = st
+        .client
         .post_json(
             &format!(
                 "/api/internal/v1/flow-engine/tasks/{}/reject",
@@ -445,13 +545,14 @@ async fn reject_task(
 }
 
 async fn transfer_task(
-    State(client): State<FlowClient>,
+    State(st): State<FlowState>,
     headers: HeaderMap,
     _user: AuthUser,
     Path(id): Path<String>,
     Json(body): Json<Value>,
 ) -> AppResult<ApiResponse<Value>> {
-    let out = client
+    let out = st
+        .client
         .post_json(
             &format!(
                 "/api/internal/v1/flow-engine/tasks/{}/transfer",
@@ -465,13 +566,14 @@ async fn transfer_task(
 }
 
 async fn claim_task(
-    State(client): State<FlowClient>,
+    State(st): State<FlowState>,
     headers: HeaderMap,
     _user: AuthUser,
     Path(id): Path<String>,
     Json(body): Json<Value>,
 ) -> AppResult<ApiResponse<Value>> {
-    let out = client
+    let out = st
+        .client
         .post_json(
             &format!(
                 "/api/internal/v1/flow-engine/tasks/{}/claim",
@@ -485,13 +587,14 @@ async fn claim_task(
 }
 
 async fn countersign_task(
-    State(client): State<FlowClient>,
+    State(st): State<FlowState>,
     headers: HeaderMap,
     _user: AuthUser,
     Path(id): Path<String>,
     Json(body): Json<Value>,
 ) -> AppResult<ApiResponse<Value>> {
-    let out = client
+    let out = st
+        .client
         .post_json(
             &format!(
                 "/api/internal/v1/flow-engine/tasks/{}/countersign",
@@ -505,13 +608,14 @@ async fn countersign_task(
 }
 
 async fn return_task(
-    State(client): State<FlowClient>,
+    State(st): State<FlowState>,
     headers: HeaderMap,
     _user: AuthUser,
     Path(id): Path<String>,
     Json(body): Json<Value>,
 ) -> AppResult<ApiResponse<Value>> {
-    let out = client
+    let out = st
+        .client
         .post_json(
             &format!(
                 "/api/internal/v1/flow-engine/tasks/{}/return",
@@ -531,7 +635,7 @@ async fn return_task(
 /// - definitionsCount  系统已部署的流程定义数
 /// - recentTasks   我的最近 5 条待办
 async fn dashboard(
-    State(client): State<FlowClient>,
+    State(st): State<FlowState>,
     headers: HeaderMap,
     user: AuthUser,
 ) -> AppResult<ApiResponse<Value>> {
@@ -539,22 +643,24 @@ async fn dashboard(
     let me_str = user.user_id.to_string();
 
     // 并行调 4 个 Java 端点
-    let todo_fut = client.post_json(
+    let todo_fut = st.client.post_json(
         "/api/internal/v1/flow-engine/tasks/search",
         json!({ "candidateUser": me_str, "assignee": me_str, "pageSize": 5 }),
         auth.as_deref(),
     );
-    let started_fut = client.post_json(
+    let started_fut = st.client.post_json(
         "/api/internal/v1/flow-engine/instances/search",
         json!({ "applicantId": user.user_id, "status": "all", "pageSize": 1 }),
         auth.as_deref(),
     );
-    let approved_fut = client.post_json(
+    let approved_fut = st.client.post_json(
         "/api/internal/v1/flow-engine/instances/search",
         json!({ "applicantId": user.user_id, "status": "completed", "pageSize": 1 }),
         auth.as_deref(),
     );
-    let defs_fut = client.get_json("/api/internal/v1/flow-engine/healthz", auth.as_deref());
+    let defs_fut = st
+        .client
+        .get_json("/api/internal/v1/flow-engine/healthz", auth.as_deref());
 
     let (todo, started, approved, defs) =
         tokio::join!(todo_fut, started_fut, approved_fut, defs_fut);
@@ -573,20 +679,34 @@ async fn dashboard(
     Ok(ApiResponse::ok(dash))
 }
 
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct MyApprovedQuery {
+    page: Option<i64>,
+    page_size: Option<i64>,
+    process_key: Option<String>,
+}
+
 /// 「我的已审批」聚合端点：从 Java instances/search 拿我发起的 + 完成态实例。
-/// 同时附带 vars（变量取自 instance 详情）便于业务展示。
+/// 支持 `page`/`pageSize`/`processKey` 真分页，原样转发 Java 的 `{items,total,...}`。
 async fn my_approved(
-    State(client): State<FlowClient>,
+    State(st): State<FlowState>,
     headers: HeaderMap,
     user: AuthUser,
+    Query(q): Query<MyApprovedQuery>,
 ) -> AppResult<ApiResponse<Value>> {
     let auth = forward_auth(&headers);
-    let search_body = json!({
+    let mut search_body = json!({
         "applicantId": user.user_id,
         "status":      "completed",
-        "pageSize":    100,
+        "page":        q.page.unwrap_or(1),
+        "pageSize":    q.page_size.unwrap_or(20),
     });
-    let resp = client
+    if let Some(pk) = q.process_key.filter(|s| !s.is_empty()) {
+        search_body["processKey"] = json!(pk);
+    }
+    let resp = st
+        .client
         .post_json(
             "/api/internal/v1/flow-engine/instances/search",
             search_body,
@@ -594,6 +714,92 @@ async fn my_approved(
         )
         .await?;
     Ok(ApiResponse::ok(resp))
+}
+
+// ───── flow_cc 抄送（C3 本地业务）─────
+
+#[derive(Debug, Serialize, FromRow)]
+#[serde(rename_all = "camelCase")]
+struct FlowCcRow {
+    id: i64,
+    instance_id: Option<String>,
+    process_key: Option<String>,
+    title: Option<String>,
+    from_user_id: Option<i64>,
+    read_at: Option<String>,
+    created_at: String,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct CcListQuery {
+    /// "unread" | "all"，缺省 all
+    status: Option<String>,
+}
+
+/// GET /flow/cc?status=unread|all —— 当前用户为被抄送人的抄送列表
+async fn cc_list(
+    State(st): State<FlowState>,
+    user: AuthUser,
+    Query(q): Query<CcListQuery>,
+) -> AppResult<ApiResponse<Vec<FlowCcRow>>> {
+    let unread_only = q.status.as_deref() == Some("unread");
+    let rows: Vec<FlowCcRow> = if unread_only {
+        sqlx::query_as(
+            "SELECT id, instance_id, process_key, title, from_user_id, read_at, created_at
+             FROM flow_cc
+             WHERE cc_user_id = ? AND read_at IS NULL
+             ORDER BY id DESC",
+        )
+        .bind(user.user_id)
+        .fetch_all(&st.pool)
+        .await?
+    } else {
+        sqlx::query_as(
+            "SELECT id, instance_id, process_key, title, from_user_id, read_at, created_at
+             FROM flow_cc
+             WHERE cc_user_id = ?
+             ORDER BY id DESC",
+        )
+        .bind(user.user_id)
+        .fetch_all(&st.pool)
+        .await?
+    };
+    Ok(ApiResponse::ok(rows))
+}
+
+/// POST /flow/cc/:id/read —— 仅能标记属于自己的抄送
+async fn cc_read(
+    State(st): State<FlowState>,
+    user: AuthUser,
+    Path(id): Path<i64>,
+) -> AppResult<ApiResponse<Value>> {
+    let n = sqlx::query(&format!(
+        "UPDATE flow_cc SET read_at = {now}
+         WHERE id = ? AND cc_user_id = ? AND read_at IS NULL",
+        now = oa_infra::dialect::NOW
+    ))
+    .bind(id)
+    .bind(user.user_id)
+    .execute(&st.pool)
+    .await?
+    .rows_affected();
+    // n==0 可能是已读或非本人；幂等返回 ok，不暴露归属信息
+    let _ = n;
+    Ok(ApiResponse::ok(json!({ "ok": true })))
+}
+
+/// GET /flow/cc/unread-count —— 当前用户未读抄送数
+async fn cc_unread_count(
+    State(st): State<FlowState>,
+    user: AuthUser,
+) -> AppResult<ApiResponse<Value>> {
+    let count: i64 =
+        sqlx::query_scalar("SELECT COUNT(*) FROM flow_cc WHERE cc_user_id = ? AND read_at IS NULL")
+            .bind(user.user_id)
+            .fetch_one(&st.pool)
+            .await?;
+    Ok(ApiResponse::ok(json!({ "count": count })))
 }
 
 /// 简易 URL 编码（覆盖 path 段常见特殊字符，足够 Flowable id / process key 用）

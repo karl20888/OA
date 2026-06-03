@@ -60,6 +60,8 @@ pub fn org_router(svc: OrgService) -> Router {
         // 权限审计（item6）：变更日志查询 + 异常预警
         .route("/perm-logs", get(perm_logs))
         .route("/perm-logs/alerts", get(perm_log_alerts))
+        // 批量用户姓名（C2）：GET /org/users/names?ids=1,2,3
+        .route("/users/names", get(user_names))
         // me
         .route("/me/perms", get(my_perms))
         .with_state(svc)
@@ -411,4 +413,27 @@ async fn perm_log_alerts(
     crate::repo::ensure_perm(svc.pool(), u.user_id, "org.audit.read").await?;
     let rows = crate::audit::list_perm_logs(svc.pool(), None, None, true, 200).await?;
     Ok(ApiResponse::ok(rows))
+}
+
+// ─── User names（C2）───
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct UserNamesQuery {
+    /// 逗号分隔的用户 id，如 "1,2,3"
+    ids: Option<String>,
+}
+
+async fn user_names(
+    State(svc): State<OrgService>,
+    _u: AuthUser,
+    Query(q): Query<UserNamesQuery>,
+) -> AppResult<ApiResponse<Vec<UserNameDTO>>> {
+    let ids: Vec<i64> = q
+        .ids
+        .unwrap_or_default()
+        .split(',')
+        .filter_map(|s| s.trim().parse::<i64>().ok())
+        .collect();
+    Ok(ApiResponse::ok(svc.users_names(&ids).await?))
 }
