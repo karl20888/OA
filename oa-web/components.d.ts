@@ -69,6 +69,9 @@ declare module 'vue' {
     RouterLink: typeof import('vue-router')['RouterLink']
     RouterView: typeof import('vue-router')['RouterView']
     UserPicker: typeof import('./src/components/flow/UserPicker.vue')['default']
+    WizardChain: typeof import('./src/components/flow/wizard/WizardChain.vue')['default']
+    WizardNodeCard: typeof import('./src/components/flow/wizard/WizardNodeCard.vue')['default']
+    WizardNodeEditor: typeof import('./src/components/flow/wizard/WizardNodeEditor.vue')['default']
   }
   export interface ComponentCustomProperties {
     vLoading: typeof import('element-plus/es')['ElLoadingDirective']
