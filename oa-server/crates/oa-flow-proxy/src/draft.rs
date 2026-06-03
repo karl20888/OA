@@ -54,6 +54,7 @@ pub struct DraftRow {
     pub category: String,
     pub bpmn_xml: String,
     pub form_schema_json: Option<String>,
+    pub wizard_model: Option<String>,
     pub status: i32,
     pub version_hint: i32,
     pub remark: Option<String>,
@@ -86,6 +87,7 @@ pub struct CreateDraftReq {
     pub category: String,
     pub bpmn_xml: String,
     pub form_schema_json: Option<String>,
+    pub wizard_model: Option<String>,
     pub remark: Option<String>,
 }
 
@@ -100,6 +102,7 @@ pub struct UpdateDraftReq {
     pub category: Option<String>,
     pub bpmn_xml: Option<String>,
     pub form_schema_json: Option<String>,
+    pub wizard_model: Option<String>,
     pub remark: Option<String>,
 }
 
@@ -153,7 +156,7 @@ async fn get_draft(
 ) -> AppResult<ApiResponse<DraftRow>> {
     let row: Option<DraftRow> = sqlx::query_as(
         "SELECT id, process_key, name, category, bpmn_xml, form_schema_json,
-                status, version_hint, remark, created_by, created_at, updated_at
+                wizard_model, status, version_hint, remark, created_by, created_at, updated_at
          FROM flow_definition_draft WHERE id = ? AND deleted_at IS NULL",
     )
     .bind(id)
@@ -174,13 +177,14 @@ async fn create_draft(
     let id: i64 = oa_infra::insert_returning_id!(
         &st.pool,
         "INSERT INTO flow_definition_draft
-            (process_key, name, category, bpmn_xml, form_schema_json, status, remark, created_by)
-         VALUES (?, ?, ?, ?, ?, 0, ?, ?)",
+            (process_key, name, category, bpmn_xml, form_schema_json, wizard_model, status, remark, created_by)
+         VALUES (?, ?, ?, ?, ?, ?, 0, ?, ?)",
         req.process_key,
         req.name,
         req.category,
         req.bpmn_xml,
         req.form_schema_json,
+        req.wizard_model,
         req.remark,
         user_id,
     )?;
@@ -199,6 +203,7 @@ async fn update_draft(
              category         = COALESCE(?, category),
              bpmn_xml         = COALESCE(?, bpmn_xml),
              form_schema_json = COALESCE(?, form_schema_json),
+             wizard_model     = COALESCE(?, wizard_model),
              remark           = COALESCE(?, remark),
              updated_at       = {now}
          WHERE id = ? AND deleted_at IS NULL",
@@ -208,6 +213,7 @@ async fn update_draft(
     .bind(req.category)
     .bind(req.bpmn_xml)
     .bind(req.form_schema_json)
+    .bind(req.wizard_model)
     .bind(req.remark)
     .bind(id)
     .execute(&st.pool)
@@ -251,7 +257,7 @@ async fn publish_draft(
 ) -> AppResult<ApiResponse<Value>> {
     let draft: Option<DraftRow> = sqlx::query_as(
         "SELECT id, process_key, name, category, bpmn_xml, form_schema_json,
-                status, version_hint, remark, created_by, created_at, updated_at
+                wizard_model, status, version_hint, remark, created_by, created_at, updated_at
          FROM flow_definition_draft WHERE id = ? AND deleted_at IS NULL",
     )
     .bind(id)
