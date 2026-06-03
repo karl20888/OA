@@ -6,7 +6,7 @@ use axum::{
     Router,
 };
 use oa_auth::AuthUser;
-use oa_common::{ApiResponse, AppResult};
+use oa_common::{ApiResponse, AppResult, PageResult};
 use oa_infra::DbPool;
 use serde::{Deserialize, Serialize};
 use sqlx::FromRow;
@@ -45,59 +45,77 @@ pub struct GenericListQuery {
     #[serde(default)]
     pub scope: Option<String>,
     pub process_key: Option<String>,
+    /// 真分页：页码（从 1 起）。给了 page/pageSize 则走 OFFSET 分页并返回 total。
+    pub page: Option<i64>,
+    /// 真分页：每页条数（1..200）。
+    pub page_size: Option<i64>,
+    /// 兼容旧调用：未传 page 时按 limit 取前 N 条（page=1、pageSize=limit）。
     pub limit: Option<i64>,
 }
 
+/// GET /biz/records —— 通用业务归档记录，真分页（PageResult{records,total,pageNo,pageSize}）。
+/// scope=mine 仅本人(applicant_id)；scope=all 全部；processKey 过滤。
 async fn list_generic(
     State(st): State<LeaveState>,
     AuthUser { user_id, .. }: AuthUser,
     Query(q): Query<GenericListQuery>,
-) -> AppResult<ApiResponse<Vec<GenericRow>>> {
-    let limit = q.limit.unwrap_or(50).clamp(1, 500);
+) -> AppResult<ApiResponse<PageResult<GenericRow>>> {
     let scope = q.scope.as_deref().unwrap_or("mine");
     let me_filter = scope != "all";
     let pk = q.process_key.as_deref();
 
-    let rows = match (me_filter, pk) {
-        (true, Some(p)) => sqlx::query_as::<_, GenericRow>(
-            "SELECT id, instance_id, process_key, business_key, applicant_id, applicant_username,
-                    outcome, payload, approved_at
-             FROM biz_generic_record
-             WHERE applicant_id = ? AND process_key = ? ORDER BY id DESC LIMIT ?",
-        )
-        .bind(user_id)
-        .bind(p)
-        .bind(limit)
+    // 分页参数：page/pageSize 优先；未传 page 时回退 limit（page=1, pageSize=limit）兼容旧调用。
+    let page_no = q.page.unwrap_or(1).max(1);
+    let page_size = q.page_size.or(q.limit).unwrap_or(20).clamp(1, 200);
+    let offset = (page_no - 1) * page_size;
+
+    // 动态拼 WHERE：mine → applicant_id=?；processKey → process_key=?。绑定顺序与片段一致。
+    let mut where_sql = String::new();
+    if me_filter {
+        where_sql.push_str(" WHERE applicant_id = ?");
+        if pk.is_some() {
+            where_sql.push_str(" AND process_key = ?");
+        }
+    } else if pk.is_some() {
+        where_sql.push_str(" WHERE process_key = ?");
+    }
+
+    // ── total ──
+    let count_sql = format!("SELECT COUNT(*) FROM biz_generic_record{where_sql}");
+    let mut count_q = sqlx::query_scalar::<_, i64>(&count_sql);
+    if me_filter {
+        count_q = count_q.bind(user_id);
+    }
+    if let Some(p) = pk {
+        count_q = count_q.bind(p);
+    }
+    let total: i64 = count_q.fetch_one(&st.pool).await?;
+
+    // ── records ──
+    let data_sql = format!(
+        "SELECT id, instance_id, process_key, business_key, applicant_id, applicant_username,
+                outcome, payload, approved_at
+         FROM biz_generic_record{where_sql} ORDER BY id DESC LIMIT ? OFFSET ?"
+    );
+    let mut data_q = sqlx::query_as::<_, GenericRow>(&data_sql);
+    if me_filter {
+        data_q = data_q.bind(user_id);
+    }
+    if let Some(p) = pk {
+        data_q = data_q.bind(p);
+    }
+    let rows = data_q
+        .bind(page_size)
+        .bind(offset)
         .fetch_all(&st.pool)
-        .await?,
-        (true, None) => sqlx::query_as::<_, GenericRow>(
-            "SELECT id, instance_id, process_key, business_key, applicant_id, applicant_username,
-                    outcome, payload, approved_at
-             FROM biz_generic_record WHERE applicant_id = ? ORDER BY id DESC LIMIT ?",
-        )
-        .bind(user_id)
-        .bind(limit)
-        .fetch_all(&st.pool)
-        .await?,
-        (false, Some(p)) => sqlx::query_as::<_, GenericRow>(
-            "SELECT id, instance_id, process_key, business_key, applicant_id, applicant_username,
-                    outcome, payload, approved_at
-             FROM biz_generic_record WHERE process_key = ? ORDER BY id DESC LIMIT ?",
-        )
-        .bind(p)
-        .bind(limit)
-        .fetch_all(&st.pool)
-        .await?,
-        (false, None) => sqlx::query_as::<_, GenericRow>(
-            "SELECT id, instance_id, process_key, business_key, applicant_id, applicant_username,
-                    outcome, payload, approved_at
-             FROM biz_generic_record ORDER BY id DESC LIMIT ?",
-        )
-        .bind(limit)
-        .fetch_all(&st.pool)
-        .await?,
-    };
-    Ok(ApiResponse::ok(rows))
+        .await?;
+
+    Ok(ApiResponse::ok(PageResult::new(
+        page_no as u32,
+        page_size as u32,
+        total as u64,
+        rows,
+    )))
 }
 
 #[derive(Debug, Serialize, FromRow)]
