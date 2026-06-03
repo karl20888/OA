@@ -251,7 +251,7 @@
               size="small"
               type="primary"
               plain
-              @click="onApprove(row)"
+              @click="actions.approve(row)"
             >
               同意
             </el-button>
@@ -259,7 +259,7 @@
               size="small"
               type="danger"
               plain
-              @click="onReject(row)"
+              @click="actions.reject(row)"
             >
               拒绝
             </el-button>
@@ -295,12 +295,13 @@ import {
   Calendar, ArrowRight,
   Tickets, Money, Stopwatch, TrendCharts,
 } from '@element-plus/icons-vue'
-import { ElMessage, ElMessageBox } from 'element-plus'
 import { useAuthStore } from '@/stores/auth'
 import { flowApi, type FlowTask } from '@/api/flow'
 import { notificationApi, type Notification } from '@/api/notification'
 import ImportantAlerts from '@/components/workbench/ImportantAlerts.vue'
 import ApprovalDrawer from '@/components/flow/ApprovalDrawer.vue'
+import { useTaskActions } from '@/composables/useTaskActions'
+import { useUserNames } from '@/composables/useUserNames'
 
 use([CanvasRenderer, LineChart, BarChart, GridComponent, TooltipComponent, LegendComponent, TitleComponent])
 
@@ -341,6 +342,7 @@ async function loadDashboard() {
 }
 
 // ── 我的待办（真实 Flowable 数据，复用 flow/Todo.vue 逻辑）──
+const { nameOf, preload } = useUserNames()
 const todos = ref<FlowTask[]>([])
 const todoTotal = ref(0)
 const todoLoading = ref(false)
@@ -350,6 +352,8 @@ async function loadTodos() {
     const resp = await flowApi.todo({ pageSize: 20 })
     todos.value = resp.items || []
     todoTotal.value = resp.total || 0
+    // 预取发起人姓名（变量里只有 applicantId 时用 nameOf 惰性补齐）
+    preload(todos.value.map((t) => t.variables?.applicantId).filter((x) => x != null))
   } catch {
     todos.value = []
     todoTotal.value = 0
@@ -371,42 +375,14 @@ async function onDrawerDone() {
   await Promise.all([loadTodos(), loadDashboard()])
 }
 
-async function onApprove(row: FlowTask) {
-  try {
-    const { value: comment } = await ElMessageBox.prompt('请输入审批意见（可选）', '同意', {
-      confirmButtonText: '同意',
-      cancelButtonText:  '取消',
-      inputType: 'textarea',
-      inputValue: '同意',
-    })
-    await flowApi.approve(row.id, comment || '同意')
-    ElMessage.success('已同意')
-    await Promise.all([loadTodos(), loadDashboard()])
-  } catch (e: any) {
-    if (e !== 'cancel' && e?.message !== 'cancel') { /* 接口错误已被拦截器提示 */ }
-  }
-}
-
-async function onReject(row: FlowTask) {
-  try {
-    const { value: comment } = await ElMessageBox.prompt('请输入拒绝原因', '拒绝', {
-      confirmButtonText: '拒绝',
-      cancelButtonText:  '取消',
-      inputType: 'textarea',
-      inputValidator: (v) => (!!v && v.trim().length > 0) || '拒绝必须填写原因',
-    })
-    await flowApi.reject(row.id, comment)
-    ElMessage.success('已拒绝')
-    await Promise.all([loadTodos(), loadDashboard()])
-  } catch (e: any) {
-    if (e !== 'cancel' && e?.message !== 'cancel') { /* 错误已提示 */ }
-  }
-}
+// 行内同意/拒绝收敛到公共 composable（不预填、与 flow/Todo.vue 统一）。
+// 行内仅同意/拒绝（无转办/退回），故无需挂 UserPicker / 退回 dialog。
+const actions = useTaskActions(onDrawerDone)
 
 // ── helpers（与 flow/Todo.vue 对齐）──
 function applicantOf(row: FlowTask): string {
   const v = row.variables || {}
-  return v.applicantUsername || (v.applicantId != null ? `user-${v.applicantId}` : '—')
+  return v.applicantUsername || (v.applicantId != null ? nameOf(v.applicantId) : '—')
 }
 function fmtTime(t?: string): string {
   if (!t) return '—'

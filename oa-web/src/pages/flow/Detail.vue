@@ -158,7 +158,7 @@
                 width="120"
               >
                 <template #default="{ row }">
-                  <span v-if="row.assignee">user-{{ row.assignee }}</span>
+                  <span v-if="row.assignee">{{ nameOf(row.assignee) }}</span>
                   <span
                     v-else
                     class="muted"
@@ -183,7 +183,7 @@
                     v-if="auth.hasPerm('flow.task.approve')"
                     size="small"
                     type="primary"
-                    @click="onApprove(row)"
+                    @click="actions.approve(row)"
                   >
                     同意
                   </el-button>
@@ -192,7 +192,7 @@
                     size="small"
                     type="danger"
                     plain
-                    @click="onReject(row)"
+                    @click="actions.reject(row)"
                   >
                     拒绝
                   </el-button>
@@ -200,7 +200,7 @@
                     v-if="auth.hasPerm('flow.task.transfer')"
                     size="small"
                     plain
-                    @click="onTransfer(row)"
+                    @click="actions.transfer(row)"
                   >
                     转办
                   </el-button>
@@ -208,7 +208,7 @@
                     v-if="auth.hasPerm('flow.task.approve')"
                     size="small"
                     plain
-                    @click="onCountersign(row)"
+                    @click="actions.countersign(row)"
                   >
                     加签
                   </el-button>
@@ -216,7 +216,7 @@
                     v-if="auth.hasPerm('flow.task.reject')"
                     size="small"
                     plain
-                    @click="onReturn(row)"
+                    @click="actions.returnTo(row, history)"
                   >
                     退回
                   </el-button>
@@ -263,7 +263,7 @@
                     </el-tag>
                   </div>
                   <div class="hist-meta">
-                    <span v-if="h.assignee">受理 user-{{ h.assignee }}</span>
+                    <span v-if="h.assignee">受理 {{ nameOf(h.assignee) }}</span>
                     <span v-if="h.endTime">·完成 {{ fmtTime(h.endTime) }}</span>
                     <span
                       v-else
@@ -314,27 +314,79 @@
       v-else-if="!loading"
       description="实例不存在"
     />
+
+    <!-- 转办/加签选人 -->
+    <UserPicker
+      :visible="actions.picker.visible"
+      :multiple="actions.picker.multiple"
+      :title="actions.picker.title"
+      :model-value="actions.picker.multiple ? [] : ''"
+      @update:visible="(v: boolean) => { if (!v) actions.onPickerCancel(); actions.picker.visible = v }"
+      @confirm="actions.onPickerConfirm"
+    />
+
+    <!-- 退回选节点 -->
+    <el-dialog
+      v-model="actions.nodePick.visible"
+      :title="actions.nodePick.title"
+      width="420px"
+      append-to-body
+      @close="actions.onNodePickCancel"
+    >
+      <el-select
+        v-model="returnTarget"
+        placeholder="选择退回到的历史节点"
+        style="width:100%"
+      >
+        <el-option
+          v-for="o in actions.nodePick.options"
+          :key="o.activityId"
+          :label="o.label"
+          :value="o.activityId"
+        />
+      </el-select>
+      <template #footer>
+        <el-button @click="actions.nodePick.visible = false; actions.onNodePickCancel()">
+          取消
+        </el-button>
+        <el-button
+          type="primary"
+          :disabled="!returnTarget"
+          @click="actions.onNodePickConfirm(returnTarget)"
+        >
+          确定
+        </el-button>
+      </template>
+    </el-dialog>
   </div>
 </template>
 
 <script setup lang="ts">
 import { ref, computed, onActivated, watch } from 'vue'
-import { useRoute, useRouter } from 'vue-router'
+import { useRoute } from 'vue-router'
 import { ArrowLeft } from '@element-plus/icons-vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { flowApi, type FlowInstanceDetail, type HistoryEntry, type FlowTask } from '@/api/flow'
+import { flowApi, type FlowInstanceDetail, type HistoryEntry } from '@/api/flow'
 import BpmnViewer from '@/components/BpmnViewer.vue'
+import UserPicker from '@/components/flow/UserPicker.vue'
 import { useAuthStore } from '@/stores/auth'
+import { useTaskActions } from '@/composables/useTaskActions'
+import { useUserNames } from '@/composables/useUserNames'
 
 const auth   = useAuthStore()
 const route  = useRoute()
-const router = useRouter()
 const id = computed(() => String(route.params.id || ''))
 
 const loading = ref(false)
 const inst    = ref<FlowInstanceDetail | null>(null)
 const history = ref<HistoryEntry[]>([])
 const bpmnXml = ref<string>('')
+
+const { nameOf, preload } = useUserNames()
+
+// 行内审批动作（收敛裸 prompt 到公共 composable：转办/加签弹 UserPicker、退回用节点下拉）
+const actions = useTaskActions(load)
+const returnTarget = ref('')
 
 async function load() {
   if (!id.value) return
@@ -346,6 +398,11 @@ async function load() {
     ])
     inst.value    = d
     history.value = h
+    // 预取展示用到的受理人姓名（当前任务 + 历史）
+    preload([
+      ...(d?.currentTasks || []).map((t) => t.assignee),
+      ...h.map((x) => x.assignee),
+    ])
     // 拉取 BPMN XML 用于流程图渲染
     if (d?.processKey) {
       try {
@@ -384,63 +441,8 @@ const displayVars = computed(() => {
 })
 
 // ─── actions ───
-
-async function onApprove(row: FlowTask) {
-  try {
-    const { value: comment } = await ElMessageBox.prompt('审批意见', '同意', {
-      inputType: 'textarea', inputValue: '同意',
-    })
-    await flowApi.approve(row.id, comment || '同意')
-    ElMessage.success('已同意'); await load()
-  } catch { /* */ }
-}
-
-async function onReject(row: FlowTask) {
-  try {
-    const { value: comment } = await ElMessageBox.prompt('拒绝原因', '拒绝', {
-      inputType: 'textarea',
-      inputValidator: v => !!v?.trim() || '必填',
-    })
-    await flowApi.reject(row.id, comment)
-    ElMessage.success('已拒绝'); await load()
-  } catch { /* */ }
-}
-
-async function onTransfer(row: FlowTask) {
-  try {
-    const { value: u } = await ElMessageBox.prompt('转办给（user ID）', '转办', {
-      inputPattern: /^\d+$/, inputErrorMessage: '请输入数字',
-    })
-    await flowApi.transfer(row.id, u)
-    ElMessage.success('已转办'); await load()
-  } catch { /* */ }
-}
-
-async function onCountersign(row: FlowTask) {
-  try {
-    const { value: u } = await ElMessageBox.prompt('加签 user ID（多个用逗号）', '加签', {
-      inputPattern: /^\d+(\s*,\s*\d+)*$/, inputErrorMessage: '请输入数字 user ID',
-    })
-    const userIds = u.split(',').map((s: string) => s.trim()).filter(Boolean)
-    await flowApi.countersign(row.id, userIds, '加签')
-    ElMessage.success('已加签'); await load()
-  } catch { /* */ }
-}
-
-async function onReturn(row: FlowTask) {
-  try {
-    const candidates = history.value
-      .filter(h => h.activityType === 'userTask' && h.activityId !== row.nodeKey)
-      .map(h => `${h.activityId}（${h.activityName || ''}）`)
-      .join('、')
-    const { value: target } = await ElMessageBox.prompt(
-      `目标节点 activityId（已走过的节点：${candidates || '无'}）`, '退回',
-      { inputValidator: v => !!v?.trim() || '必填' },
-    )
-    await flowApi.returnTo(row.id, target.trim(), '退回')
-    ElMessage.success('已退回'); await load()
-  } catch { /* */ }
-}
+// 同意/拒绝/转办/加签/退回 已收敛到 useTaskActions（见上方 actions），
+// 转办/加签弹 UserPicker、退回用节点下拉（模板已挂 UserPicker + 退回 dialog）。
 
 async function onWithdraw() {
   try {

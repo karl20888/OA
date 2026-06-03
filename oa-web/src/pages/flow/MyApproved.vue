@@ -6,7 +6,7 @@
           我的已审批
         </h2>
         <p class="page-subtitle">
-          我发起的全部已审批通过的流程（覆盖 Top-10 / 11 条）
+          我发起并已审结的流程
         </p>
       </div>
       <div class="hd-actions">
@@ -21,7 +21,7 @@
             v-for="k in processKeys"
             :key="k"
             :value="k"
-            :label="k"
+            :label="processNameOf(k)"
           />
         </el-select>
         <el-button
@@ -159,6 +159,11 @@ const rows       = ref<ApprovedInstance[]>([])
 const total      = ref(0)
 const processKey = ref<string>('')
 const processKeys = ref<string[]>([])
+// processKey → 中文流程名（从已加载行收集，供过滤下拉显示）
+const processNameMap = reactive<Record<string, string>>({})
+function processNameOf(key: string): string {
+  return processNameMap[key] || key
+}
 const page = reactive({ current: 1, size: 20 })
 
 const drawerVisible    = ref(false)
@@ -176,6 +181,10 @@ async function load() {
     })
     rows.value  = r.items || []
     total.value = r.total ?? rows.value.length
+    // 从已加载行累积 processKey → 中文名映射（供下拉显示中文名）
+    for (const x of rows.value) {
+      if (x.processKey && x.processName) processNameMap[x.processKey] = x.processName
+    }
     // 仅在首屏（无过滤、第 1 页）时刷新过滤下拉候选
     if (!processKey.value && page.current === 1) {
       const s = new Set(rows.value.map(x => x.processKey).filter(Boolean))

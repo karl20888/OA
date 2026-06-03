@@ -109,14 +109,20 @@
         />
       </el-table>
     </div>
+
+    <ApprovalDrawer
+      v-model:visible="drawerVisible"
+      :instance-id="drawerInstanceId"
+      mode="view"
+    />
   </div>
 </template>
 
 <script setup lang="ts">
 import { ref, onActivated } from 'vue'
-import { useRouter } from 'vue-router'
 import { Refresh } from '@element-plus/icons-vue'
 import http from '@/api/client'
+import ApprovalDrawer from '@/components/flow/ApprovalDrawer.vue'
 
 interface ExpenseRow {
   id: number
@@ -131,10 +137,12 @@ interface ExpenseRow {
   approvedAt: string
 }
 
-const router  = useRouter()
 const loading = ref(false)
 const rows    = ref<ExpenseRow[]>([])
 const scope   = ref<'mine' | 'all'>('mine')
+
+const drawerVisible    = ref(false)
+const drawerInstanceId = ref<string>('')
 
 async function load() {
   loading.value = true
@@ -144,7 +152,10 @@ async function load() {
     })
   } finally { loading.value = false }
 }
-function goDetail(row: ExpenseRow) { router.push(`/flow/instances/${encodeURIComponent(row.instanceId)}`) }
+function goDetail(row: ExpenseRow) {
+  drawerInstanceId.value = row.instanceId
+  drawerVisible.value = true
+}
 onActivated(load)
 </script>
 
