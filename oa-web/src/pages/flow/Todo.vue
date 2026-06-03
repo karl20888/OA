@@ -438,7 +438,7 @@ async function batchReject() {
 
 function applicant(row: FlowTask): string {
   const v = row.variables || {}
-  return v.applicantUsername || (v.applicantId != null ? `user-${v.applicantId}` : '—')
+  return v.applicantUsername || (v.applicantId != null ? nameOf(v.applicantId) : '—')
 }
 
 function avatarChar(row: FlowTask): string {
