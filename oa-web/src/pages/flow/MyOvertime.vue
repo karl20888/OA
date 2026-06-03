@@ -50,7 +50,7 @@
           width="160"
         >
           <template #default="{ row }">
-            {{ row.applicantUsername || `user-${row.applicantId || '?'}` }}
+            {{ row.applicantUsername || nameOf(row.applicantId) }}
           </template>
         </el-table-column>
         <el-table-column
@@ -122,6 +122,7 @@ import { ref, onActivated } from 'vue'
 import { Refresh } from '@element-plus/icons-vue'
 import http from '@/api/client'
 import ApprovalDrawer from '@/components/flow/ApprovalDrawer.vue'
+import { useUserNames } from '@/composables/useUserNames'
 
 interface OvertimeRow {
   id: number
@@ -140,6 +141,7 @@ const loading = ref(false)
 const rows    = ref<OvertimeRow[]>([])
 const scope   = ref<'mine' | 'all'>('mine')
 
+const { nameOf, preload } = useUserNames()
 const drawerVisible    = ref(false)
 const drawerInstanceId = ref<string>('')
 
@@ -149,6 +151,7 @@ async function load() {
     rows.value = await http.get<any, OvertimeRow[]>('/biz/overtimes', {
       params: { scope: scope.value, limit: 200 },
     })
+    preload(rows.value.map(r => r.applicantId).filter((x): x is number => x != null))
   } finally { loading.value = false }
 }
 function goDetail(row: OvertimeRow) {

@@ -50,11 +50,7 @@
           width="180"
         >
           <template #default="{ row }">
-            <span v-if="row.applicantUsername">{{ row.applicantUsername }}</span>
-            <span
-              v-else
-              class="muted"
-            >user-{{ row.applicantId }}</span>
+            {{ row.applicantUsername || nameOf(row.applicantId) }}
           </template>
         </el-table-column>
         <el-table-column
@@ -122,6 +118,7 @@ import { ref, onActivated } from 'vue'
 import { Refresh } from '@element-plus/icons-vue'
 import http from '@/api/client'
 import ApprovalDrawer from '@/components/flow/ApprovalDrawer.vue'
+import { useUserNames } from '@/composables/useUserNames'
 
 interface LeaveRow {
   id: number
@@ -139,6 +136,7 @@ const loading = ref(false)
 const rows    = ref<LeaveRow[]>([])
 const scope   = ref<'mine' | 'all'>('mine')
 
+const { nameOf, preload } = useUserNames()
 const drawerVisible    = ref(false)
 const drawerInstanceId = ref<string>('')
 
@@ -148,6 +146,7 @@ async function load() {
     rows.value = await http.get<any, LeaveRow[]>('/biz/leaves', {
       params: { scope: scope.value, limit: 200 },
     })
+    preload(rows.value.map(r => r.applicantId).filter((x): x is number => x != null))
   } finally { loading.value = false }
 }
 
