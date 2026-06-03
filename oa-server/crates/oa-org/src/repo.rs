@@ -913,22 +913,23 @@ pub fn build_in_placeholders(n: usize) -> String {
     std::iter::repeat_n("?", n).collect::<Vec<_>>().join(",")
 }
 
-/// 按 id 批量取用户姓名信息：(id, username, nickname, real_name)。
+/// 按 id 批量取用户姓名信息：(id, nickname, real_name)。
 /// 空集直接返回空 Vec（不发 SQL，避免 `IN ()` 语法错）。
+/// H-2：脱敏，不再返回 username（登录名），只返回展示用 nickname/real_name。
 pub async fn users_names_by_ids(
     pool: &DbPool,
     ids: &[i64],
-) -> AppResult<Vec<(i64, String, Option<String>, Option<String>)>> {
+) -> AppResult<Vec<(i64, Option<String>, Option<String>)>> {
     if ids.is_empty() {
         return Ok(vec![]);
     }
     let sql = format!(
-        "SELECT id, username, nickname, real_name FROM sys_user
+        "SELECT id, nickname, real_name FROM sys_user
          WHERE deleted_at IS NULL AND id IN ({})
          ORDER BY id",
         build_in_placeholders(ids.len())
     );
-    let mut q = sqlx::query_as::<_, (i64, String, Option<String>, Option<String>)>(&sql);
+    let mut q = sqlx::query_as::<_, (i64, Option<String>, Option<String>)>(&sql);
     for id in ids {
         q = q.bind(id);
     }

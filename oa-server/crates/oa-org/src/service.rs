@@ -427,14 +427,14 @@ impl OrgService {
         repo::dept_ids_under(&self.pool, dept_id).await
     }
 
-    /// 批量取用户姓名（C2）：按 id 列表返回 (id, username, nickname, realName)。
+    /// 批量取用户姓名（C2）：按 id 列表返回 (id, nickname, realName)。
+    /// H-2：脱敏，不再返回 username（登录名）。
     pub async fn users_names(&self, ids: &[i64]) -> AppResult<Vec<UserNameDTO>> {
         Ok(repo::users_names_by_ids(&self.pool, ids)
             .await?
             .into_iter()
-            .map(|(id, username, nickname, real_name)| UserNameDTO {
+            .map(|(id, nickname, real_name)| UserNameDTO {
                 id,
-                username,
                 nickname,
                 real_name,
             })

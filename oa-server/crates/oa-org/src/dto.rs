@@ -323,7 +323,6 @@ pub struct RoleGrantReq {
 #[serde(rename_all = "camelCase")]
 pub struct UserNameDTO {
     pub id: i64,
-    pub username: String,
     pub nickname: Option<String>,
     pub real_name: Option<String>,
 }
