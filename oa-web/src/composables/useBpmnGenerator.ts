@@ -43,7 +43,12 @@ export const RAW_TO_OP: Record<string, WizardCondition['op']> = {
   '>': 'gt', '>=': 'ge', '<': 'lt', '<=': 'le', '==': 'eq', '!=': 'ne',
 }
 
-/** 数值不加引号；字符串加单引号（值本身仍走 esc）。 */
+/**
+ * 数值不加引号；字符串加单引号（值本身仍走 esc）。
+ * 有意取舍：用正则识别「数字样式字符串」(如文本框输入的 "5000") 也按数字渲染，
+ * 这样「金额 > 5000」即便用户在文本输入框里填，仍生成 ${amount > 5000} 数值比较；
+ * 若改成 typeof-only，"5000" 会退化成 ${amount > '5000'} 字符串比较致误判，故不改。
+ */
 export function renderConditionValue(value: string | number): string {
   const isNum = typeof value === 'number' || /^-?\d+(\.\d+)?$/.test(String(value).trim())
   return isNum ? String(value).trim() : `'${esc(spelStr(String(value)))}'`
@@ -160,8 +165,10 @@ function renderBpmn(m: FlowWizardModel): string {
   const proc: string[] = []
   const flows: { id: string; src: string; tgt: string; cond?: string }[] = []
   let flowIdx = 0
-  const addFlow = (src: string, tgt: string, cond?: string) => {
-    flows.push({ id: `f${flowIdx++}`, src, tgt, cond })
+  const addFlow = (src: string, tgt: string, cond?: string): string => {
+    const id = `f${flowIdx++}`
+    flows.push({ id, src, tgt, cond })
+    return id
   }
 
   const nodeId = (i: number) => `node_${i}`
@@ -179,10 +186,13 @@ function renderBpmn(m: FlowWizardModel): string {
     const n = nodes[i]
     const nextEntry = entryRef(i + 1)
     if (n.condition) {
-      proc.push(`    <exclusiveGateway id="${gwId(i)}" name="${esc(n.name)}条件"/>`)
+      // 先占位，待 default flow(跳过分支) id 确定后回填 default 属性
+      const gwPushIdx = proc.length
+      proc.push('')
       if (!prevWasConditioned) addFlow(prevRef, gwId(i))     // 前驱 → 网关
       addFlow(gwId(i), nodeId(i), conditionExpr(n.condition)) // 命中条件 → 节点
-      addFlow(gwId(i), nextEntry)                             // 不命中 → 跳过到下一入口
+      const skipFlowId = addFlow(gwId(i), nextEntry)         // 不命中 → 跳过到下一入口（=default，无 conditionExpression）
+      proc[gwPushIdx] = `    <exclusiveGateway id="${gwId(i)}" name="${esc(n.name)}条件" default="${skipFlowId}"/>`
       proc.push(buildUserTask(n, i, m.formKey))
       addFlow(nodeId(i), nextEntry)                           // 审批完成 → 下一入口
       prevRef = nodeId(i)
