@@ -108,111 +108,204 @@
             />
           </el-form-item>
           <template v-if="isUserTask">
-            <el-form-item label="assignee 预设">
+            <el-form-item label="审批人">
               <el-select
-                v-model="assigneePreset"
-                placeholder="选预设或直接编辑下方"
-                clearable
+                v-model="approverType"
                 style="width:100%"
-                @change="onAssigneePreset"
+                @change="onApproverTypeChange"
               >
                 <el-option
-                  label="直接主管 supervisor"
-                  value="${candidate.supervisor(applicantId)}"
-                />
-                <el-option
-                  label="部门负责人 deptLeader"
-                  value="${candidate.deptLeader(applicantId)}"
-                />
-                <el-option
-                  label="顶级负责人 topLeader"
-                  value="${candidate.topLeader(applicantId)}"
+                  v-for="o in APPROVER_OPTIONS"
+                  :key="o.value"
+                  :label="o.label"
+                  :value="o.value"
                 />
               </el-select>
             </el-form-item>
-            <el-form-item label="assignee (单人)">
+            <el-form-item
+              v-if="approverType === 'role'"
+              label="选择角色"
+            >
+              <el-select
+                v-model="approverRole"
+                filterable
+                style="width:100%"
+                placeholder="选择审批角色"
+                @change="applyApprover"
+              >
+                <el-option
+                  v-for="r in roleOptions"
+                  :key="r.value"
+                  :label="r.label"
+                  :value="r.value"
+                />
+              </el-select>
+            </el-form-item>
+            <el-form-item
+              v-else-if="approverType === 'user'"
+              label="选择人员"
+            >
               <el-input
-                v-model="selectedAssignee"
-                placeholder="${candidate.supervisor(applicantId)}"
-                @input="onAssigneeChange"
+                :model-value="approverUserId ? nameOf(approverUserId) : ''"
+                readonly
+                placeholder="未选择"
               >
                 <template #append>
-                  <el-button
-                    size="small"
-                    :loading="previewing"
-                    @click="previewAssignee"
-                  >
-                    预览
+                  <el-button @click="approverPickerVisible = true">
+                    选择
                   </el-button>
                 </template>
               </el-input>
             </el-form-item>
-            <el-form-item label="candidateUsers 角色">
-              <el-select
-                v-model="candidateRolePreset"
-                placeholder="按角色快速生成"
-                clearable
-                style="width:100%"
-                @change="onCandidateRolePreset"
-              >
-                <el-option
-                  label="hr 人力"
-                  value="hr"
-                />
-                <el-option
-                  label="finance 财务"
-                  value="finance"
-                />
-                <el-option
-                  label="legal 法务"
-                  value="legal"
-                />
-                <el-option
-                  label="admin 行政"
-                  value="admin"
-                />
-                <el-option
-                  label="it IT"
-                  value="it"
-                />
-                <el-option
-                  label="manager 经理"
-                  value="manager"
-                />
-                <el-option
-                  label="employee 普通员工"
-                  value="employee"
-                />
-              </el-select>
-            </el-form-item>
-            <el-form-item label="candidateUsers (多人)">
+            <el-form-item
+              v-else-if="approverType === 'custom'"
+              label="审批人表达式"
+            >
               <el-input
-                v-model="selectedCandidateUsers"
-                placeholder="${candidate.role('hr')}"
-                @input="onCandidateChange"
+                v-model="approverCustomExpr"
+                placeholder="如 ${candidate.supervisor(applicantId)}"
+                @input="applyApprover"
               />
+              <div class="help">
+                高级用法：直接填 Flowable 候选人表达式（仅当上方下拉无法满足时使用）
+              </div>
             </el-form-item>
-            <el-form-item label="formKey">
+            <el-form-item>
+              <el-button
+                size="small"
+                :loading="previewing"
+                @click="previewAssignee"
+              >
+                预览实际审批人
+              </el-button>
+            </el-form-item>
+            <el-form-item label="关联表单">
               <el-input
                 v-model="selectedFormKey"
                 placeholder="如 leave_v1"
                 @input="onFormKeyChange"
               />
+              <div class="help">
+                此节点使用的表单标识；不填则继承流程默认表单
+              </div>
             </el-form-item>
 
             <el-divider style="margin: 12px 0">
-              字段权限 (oa:fieldPerm)
+              本节点只读字段
             </el-divider>
-            <el-form-item label="readonly 字段（用,分隔）">
+            <el-form-item label="只读字段（审批人不可修改）">
+              <el-select
+                v-if="formFields && formFields.length"
+                v-model="readonlyFieldsList"
+                multiple
+                clearable
+                collapse-tags
+                collapse-tags-tooltip
+                placeholder="选择此节点不允许修改的表单字段"
+                style="width:100%"
+                @change="onFieldPermChange"
+              >
+                <el-option
+                  v-for="f in formFields"
+                  :key="f.key"
+                  :label="f.label || f.key"
+                  :value="f.key"
+                />
+              </el-select>
               <el-input
+                v-else
                 v-model="readonlyFieldsCsv"
-                placeholder="如 days,reason（节点不允许改的字段）"
+                placeholder="字段名，用逗号分隔（如 days,reason）"
                 @change="onFieldPermChange"
               />
               <div class="help">
-                complete 任务时传入这些字段会被拒（4xx）。要可改时清空
+                勾选的字段在本节点审批时只读、不可改动；留空表示均可修改。
               </div>
             </el-form-item>
+          </template>
+          <template v-if="isSequenceFlow">
+            <el-divider style="margin:12px 0">
+              流转条件
+            </el-divider>
+            <template v-if="!condParseFailed">
+              <el-form-item label="字段">
+                <el-select
+                  v-if="formFields && formFields.length"
+                  v-model="condField"
+                  filterable
+                  clearable
+                  placeholder="选择表单字段"
+                  style="width:100%"
+                  @change="applyCondition"
+                >
+                  <el-option
+                    v-for="f in formFields"
+                    :key="f.key"
+                    :label="f.label || f.key"
+                    :value="f.key"
+                  />
+                </el-select>
+                <el-input
+                  v-else
+                  v-model="condField"
+                  placeholder="字段名（未绑定表单，手填，如 days）"
+                  @input="applyCondition"
+                />
+              </el-form-item>
+              <el-form-item label="比较">
+                <el-select
+                  v-model="condOp"
+                  style="width:100%"
+                  @change="applyCondition"
+                >
+                  <el-option
+                    v-for="o in OP_OPTIONS"
+                    :key="o.value"
+                    :label="o.label"
+                    :value="o.value"
+                  />
+                </el-select>
+              </el-form-item>
+              <el-form-item label="值">
+                <el-input
+                  v-model="condValue"
+                  placeholder="如 3 或 已通过"
+                  @input="applyCondition"
+                />
+                <div class="help">
+                  纯数字按数值比较；其它按文本比较（自动加引号）。留空字段=无条件（默认流转）
+                </div>
+              </el-form-item>
+            </template>
+            <el-form-item
+              v-else
+              label="条件表达式"
+            >
+              <el-input
+                v-model="condRawExpr"
+                type="textarea"
+                :rows="2"
+                @input="applyRawCondition"
+              />
+              <div class="help">
+                现有条件无法用表单解析，已退化为原始表达式编辑（不会丢失原配置）
+              </div>
+              <el-button
+                size="small"
+                style="margin-top:6px"
+                @click="condParseFailed = false"
+              >
+                改用简单条件
+              </el-button>
+            </el-form-item>
+          </template>
+          <template v-if="isGateway">
+            <el-divider style="margin:12px 0">
+              分支网关
+            </el-divider>
+            <div class="help">
+              在画布上选中本网关「向外的箭头」即可为每条分支设置流转条件。
+            </div>
           </template>
         </el-form>
       </aside>
@@ -225,6 +318,13 @@
         </div>
       </aside>
     </div>
+    <UserPicker
+      v-model="approverPickerModel"
+      :visible="approverPickerVisible"
+      title="选择审批人"
+      @update:visible="approverPickerVisible = $event"
+      @confirm="onApproverPicked"
+    />
   </div>
 </template>
 
@@ -241,6 +341,11 @@ import {
   ZoomIn, ZoomOut, FullScreen, MoreFilled, ArrowDown,
 } from '@element-plus/icons-vue'
 import type { FormField } from '@/components/DynamicForm.vue'
+import { orgApi, type RoleOption } from '@/api/org'
+import { useUserNames } from '@/composables/useUserNames'
+import { spelStr, OP_LABELS, OP_RAW, RAW_TO_OP } from '@/composables/useBpmnGenerator'
+import type { WizardCondition } from '@/types/flowWizard'
+import UserPicker from '@/components/flow/UserPicker.vue'
 
 const props = defineProps<{
   initialXml?: string
@@ -257,13 +362,41 @@ let modeler: any = null
 const selected = ref<any>(null)
 const selectedId            = ref('')
 const selectedName          = ref('')
-const selectedAssignee      = ref('')
-const selectedCandidateUsers = ref('')
 const selectedFormKey       = ref('')
-const assigneePreset        = ref('')
-const candidateRolePreset   = ref('')
 const readonlyFieldsCsv     = ref('')
+const readonlyFieldsList    = ref<string[]>([])
 const previewing            = ref(false)
+
+const { nameOf } = useUserNames()
+const roleOptions = ref<RoleOption[]>([])
+orgApi.roleOptions().then(rs => { roleOptions.value = rs }).catch(() => { roleOptions.value = [] })
+
+// 审批人选择器状态（反解 flowable:assignee/candidateUsers → 选择器）
+type ApproverType = 'supervisor' | 'deptLeader' | 'topLeader' | 'role' | 'user' | 'custom'
+const approverType = ref<ApproverType>('supervisor')
+const approverRole = ref('')          // role code
+const approverUserId = ref('')        // user id
+const approverPickerVisible = ref(false)
+const approverPickerModel = ref<string | string[] | null>(null)
+const approverCustomExpr = ref('')    // 反解失败时的高级表达式兜底（不丢数据）
+
+const APPROVER_OPTIONS: { label: string; value: ApproverType }[] = [
+  { label: '直接主管', value: 'supervisor' },
+  { label: '部门负责人', value: 'deptLeader' },
+  { label: '顶级负责人', value: 'topLeader' },
+  { label: '指定角色', value: 'role' },
+  { label: '指定人员', value: 'user' },
+  { label: '高级表达式', value: 'custom' },
+]
+
+// 流转条件编辑器状态（反解 sequenceFlow conditionExpression → 字段/比较/值）
+const condField = ref('')
+const condOp = ref<WizardCondition['op']>('gt')
+const condValue = ref('')
+const condRawExpr = ref('')     // 反解失败兜底：原始 ${...} 文本
+const condParseFailed = ref(false)
+const OP_OPTIONS: { label: string; value: WizardCondition['op'] }[] =
+  (Object.keys(OP_LABELS) as WizardCondition['op'][]).map(k => ({ label: OP_LABELS[k], value: k }))
 
 const isUserTask = computed(() => selected.value?.type === 'bpmn:UserTask')
 
@@ -359,13 +492,60 @@ function syncSelection(el: any) {
   const bo = el.businessObject || {}
   selectedId   .value = bo.id   || ''
   selectedName .value = bo.name || ''
-  selectedAssignee      .value = bo.get?.('flowable:assignee') || bo['flowable:assignee'] || ''
-  selectedCandidateUsers.value = bo.get?.('flowable:candidateUsers') || bo['flowable:candidateUsers'] || ''
   selectedFormKey       .value = bo.get?.('flowable:formKey') || bo['flowable:formKey'] || ''
-  assigneePreset.value      = ''
-  candidateRolePreset.value = ''
+  // 反解审批人表达式 → 选择器状态
+  parseApprover(
+    bo.get?.('flowable:assignee') || bo['flowable:assignee'] || '',
+    bo.get?.('flowable:candidateUsers') || bo['flowable:candidateUsers'] || '',
+  )
+  // 反解流转条件（仅 sequenceFlow）
+  if (el.type === 'bpmn:SequenceFlow') parseCondition(bo)
   // 读取 readonly 字段（从 extensionElements/oa:fieldPerm）
   readonlyFieldsCsv.value = collectReadonlyFields(bo).join(',')
+  readonlyFieldsList.value = collectReadonlyFields(bo)
+}
+
+/** 反解 flowable:assignee / candidateUsers 表达式 → 选择器状态；失败退化 custom 兜底不丢数据。 */
+function parseApprover(assignee: string, candidate: string) {
+  approverRole.value = ''
+  approverUserId.value = ''
+  approverCustomExpr.value = ''
+  approverPickerModel.value = null
+  const a = (assignee || '').trim()
+  const c = (candidate || '').trim()
+  // role：candidateUsers="${candidate.role('code')}"
+  const role = c.match(/candidate\.role\s*\(\s*'((?:[^']|'')*)'\s*\)/)
+  if (c && role) { approverType.value = 'role'; approverRole.value = role[1].replace(/''/g, "'"); return }
+  // 三类主管
+  if (/candidate\.supervisor\s*\(/.test(a)) { approverType.value = 'supervisor'; return }
+  if (/candidate\.deptLeader\s*\(/.test(a)) { approverType.value = 'deptLeader'; return }
+  if (/candidate\.topLeader\s*\(/.test(a)) { approverType.value = 'topLeader'; return }
+  // user：assignee="${candidate.user(123)}"
+  const user = a.match(/candidate\.user\s*\(\s*(\d+)\s*\)/)
+  if (a && user) { approverType.value = 'user'; approverUserId.value = user[1]; return }
+  // 无值=默认直接主管；有值但无法解析=高级表达式兜底
+  if (!a && !c) { approverType.value = 'supervisor'; return }
+  approverType.value = 'custom'
+  approverCustomExpr.value = a || c
+}
+
+/** 反解 sequenceFlow conditionExpression → 字段/比较/值；失败退化为原始表达式文本框。 */
+function parseCondition(bo: any) {
+  condField.value = ''
+  condOp.value = 'gt'
+  condValue.value = ''
+  condRawExpr.value = ''
+  condParseFailed.value = false
+  const body: string = (bo?.conditionExpression?.body || bo?.conditionExpression?.get?.('body') || '').trim()
+  if (!body) return
+  // 形如 ${field op value}，op ∈ > >= < <= == !=，value 数值或 '字符串'
+  const m = body.match(/^\$\{\s*([A-Za-z_]\w*)\s*(>=|<=|==|!=|>|<)\s*(.+?)\s*\}$/)
+  if (!m) { condParseFailed.value = true; condRawExpr.value = body; return }
+  condField.value = m[1]
+  condOp.value = RAW_TO_OP[m[2]] || 'gt'
+  const raw = m[3].trim()
+  const str = raw.match(/^'((?:[^']|'')*)'$/)   // 字符串字面量去引号 + 反 SpEL 转义
+  condValue.value = str ? str[1].replace(/''/g, "'") : raw
 }
 
 function collectReadonlyFields(bo: any): string[] {
@@ -396,29 +576,71 @@ function onNameChange() {
   modeling()?.updateProperties(selected.value, { name: selectedName.value })
 }
 
-function onAssigneeChange() {
-  if (!selected.value) return
-  modeling()?.updateProperties(selected.value, { 'flowable:assignee': selectedAssignee.value || undefined })
-}
-function onCandidateChange() {
-  if (!selected.value) return
-  modeling()?.updateProperties(selected.value, { 'flowable:candidateUsers': selectedCandidateUsers.value || undefined })
-}
 function onFormKeyChange() {
   if (!selected.value) return
   modeling()?.updateProperties(selected.value, { 'flowable:formKey': selectedFormKey.value || undefined })
 }
 
-function onAssigneePreset(val: string) {
-  if (!val || !selected.value) return
-  selectedAssignee.value = val
-  onAssigneeChange()
+// ── 审批人写回 ──
+function onApproverTypeChange() {
+  approverRole.value = ''
+  approverUserId.value = ''
+  approverCustomExpr.value = ''
+  applyApprover()
+}
+/** 选择器状态 → flowable:assignee / candidateUsers（互斥写：role 写 candidateUsers 并清 assignee，反之亦然）。 */
+function applyApprover() {
+  if (!selected.value) return
+  let assignee: string | undefined
+  let candidate: string | undefined
+  switch (approverType.value) {
+    case 'supervisor': assignee = '${candidate.supervisor(applicantId)}'; break
+    case 'deptLeader': assignee = '${candidate.deptLeader(applicantId)}'; break
+    case 'topLeader':  assignee = '${candidate.topLeader(applicantId)}'; break
+    case 'user':       assignee = approverUserId.value ? `\${candidate.user(${approverUserId.value})}` : undefined; break
+    case 'role':       candidate = approverRole.value ? `\${candidate.role('${spelStr(approverRole.value)}')}` : undefined; break
+    case 'custom':     {
+      const e = approverCustomExpr.value.trim()
+      // custom 落到 assignee（多数候选人表达式都是单人指派）；为空则清两者
+      assignee = e || undefined
+      break
+    }
+  }
+  modeling()?.updateProperties(selected.value, {
+    'flowable:assignee': assignee,
+    'flowable:candidateUsers': candidate,
+  })
+}
+function onApproverPicked(v: string | string[]) {
+  approverUserId.value = Array.isArray(v) ? (v[0] || '') : v
+  applyApprover()
 }
 
-function onCandidateRolePreset(role: string) {
-  if (!role || !selected.value) return
-  selectedCandidateUsers.value = `\${candidate.role('${role}')}`
-  onCandidateChange()
+// ── 流转条件写回 ──
+/** 字段/比较/值 → conditionExpression ${field op value}；字段空=清空条件（默认流转线）。 */
+function applyCondition() {
+  if (!selected.value || !modeler) return
+  const f = condField.value.trim()
+  if (!f) { clearCondition(); return }
+  const v = condValue.value
+  const isNum = /^-?\d+(\.\d+)?$/.test(String(v).trim())
+  // 数值不加引号；其它加单引号 + SpEL 转义；裸运算符由 moddle 序列化时做 XML 转义（勿双重转义）
+  const valExpr = v === '' ? "''" : (isNum ? String(v).trim() : `'${spelStr(String(v))}'`)
+  const body = `\${${f} ${OP_RAW[condOp.value]} ${valExpr}}`
+  writeConditionBody(body)
+}
+/** 兜底原始表达式直接写入（不解析）。 */
+function applyRawCondition() {
+  if (!condRawExpr.value.trim()) { clearCondition(); return }
+  writeConditionBody(condRawExpr.value.trim())
+}
+function writeConditionBody(body: string) {
+  const moddle = modeler.get('moddle')
+  const expr = moddle.create('bpmn:FormalExpression', { body })
+  modeling()?.updateProperties(selected.value, { conditionExpression: expr })
+}
+function clearCondition() {
+  modeling()?.updateProperties(selected.value, { conditionExpression: undefined })
 }
 
 /**
@@ -426,8 +648,9 @@ function onCandidateRolePreset(role: string) {
  * applicantId 用当前登录用户做占位。
  */
 async function previewAssignee() {
-  const expr = selectedAssignee.value || selectedCandidateUsers.value
-  if (!expr) { ElMessage.warning('请先填 assignee 或 candidateUsers'); return }
+  const bo = selected.value?.businessObject || {}
+  const expr = (bo.get?.('flowable:assignee') || bo['flowable:assignee'] || bo.get?.('flowable:candidateUsers') || bo['flowable:candidateUsers'] || '')
+  if (!expr) { ElMessage.warning('请先选择审批人'); return }
   previewing.value = true
   try {
     let body: any = null
@@ -462,7 +685,10 @@ async function previewAssignee() {
  */
 function onFieldPermChange() {
   if (!selected.value || !modeler) return
-  const fields = readonlyFieldsCsv.value.split(',').map(s => s.trim()).filter(Boolean)
+  const src = (props.formFields && props.formFields.length)
+    ? readonlyFieldsList.value
+    : readonlyFieldsCsv.value.split(',').map(s => s.trim()).filter(Boolean)
+  const fields = src
   const moddle = modeler.get('moddle')
   const bo = selected.value.businessObject
   let ext = bo.extensionElements
@@ -536,4 +762,5 @@ function onUpload(e: Event) {
 }
 .props-title { font-weight: 600; margin-bottom: 8px; padding-bottom: 8px; border-bottom: 1px dashed #e5e7eb; }
 .muted { color: #94a3b8; font-size: 12px; }
+.help { color: #94a3b8; font-size: 12px; line-height: 1.5; margin-top: 4px; }
 </style>
