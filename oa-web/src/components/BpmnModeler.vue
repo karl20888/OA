@@ -538,8 +538,10 @@ function parseCondition(bo: any) {
   condParseFailed.value = false
   const body: string = (bo?.conditionExpression?.body || bo?.conditionExpression?.get?.('body') || '').trim()
   if (!body) return
-  // 形如 ${field op value}，op ∈ > >= < <= == !=，value 数值或 '字符串'
-  const m = body.match(/^\$\{\s*([A-Za-z_]\w*)\s*(>=|<=|==|!=|>|<)\s*(.+?)\s*\}$/)
+  // 仅识别「单字段 op 字面量」这类简单条件：value 只接受 数字 或 '单引号字符串'。
+  // 复合式(如 ${days != null and days >= 3})/变量比较一律不匹配 → 落原始表达式兜底框,
+  // 避免把合法复合条件误解析后编辑时损坏(踩 leave.bpmn20.xml 的真实条件)。
+  const m = body.match(/^\$\{\s*([A-Za-z_]\w*)\s*(>=|<=|==|!=|>|<)\s*('(?:[^']|'')*'|-?\d+(?:\.\d+)?)\s*\}$/)
   if (!m) { condParseFailed.value = true; condRawExpr.value = body; return }
   condField.value = m[1]
   condOp.value = RAW_TO_OP[m[2]] || 'gt'
