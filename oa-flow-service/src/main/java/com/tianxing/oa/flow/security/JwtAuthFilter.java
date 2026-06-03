@@ -3,6 +3,7 @@ package com.tianxing.oa.flow.security;
 import io.jsonwebtoken.Claims;
 import io.jsonwebtoken.Jwts;
 import io.jsonwebtoken.security.Keys;
+import org.flowable.common.engine.impl.identity.Authentication;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
@@ -80,6 +81,12 @@ public class JwtAuthFilter extends OncePerRequestFilter {
                         }
                         String username = claims.getSubject();
                         CurrentUser.set(new CurrentUser.UserContext(userId, username));
+                        // 同步设置 Flowable 操作人（数字 uid 字符串形式）：addComment/历史 actor 据此落库
+                        // Comment.userId，使前端「审批意见」能按数字 id 解析作者姓名。仅在有 uid 时设，
+                        // 避免给匿名/无 uid 凭证写入脏操作人；务必在 finally 清理，防 servlet 线程池复用串号。
+                        if (userId != null) {
+                            Authentication.setAuthenticatedUserId(String.valueOf(userId));
+                        }
                         jwtValid = true;
                     }
                 } catch (Exception ex) {
@@ -104,6 +111,8 @@ public class JwtAuthFilter extends OncePerRequestFilter {
             chain.doFilter(req, resp);
         } finally {
             CurrentUser.clear();
+            // 清理 Flowable thread-local 操作人，防止 servlet 线程池复用导致跨请求串号 / 登出后泄漏。
+            Authentication.setAuthenticatedUserId(null);
         }
     }
 

@@ -1,6 +1,9 @@
 package com.tianxing.oa.flow;
 
+import com.tianxing.oa.flow.dto.CompleteTaskRequest;
 import com.tianxing.oa.flow.service.FlowInstanceService;
+import com.tianxing.oa.flow.service.FlowTaskService;
+import org.flowable.common.engine.impl.identity.Authentication;
 import org.flowable.engine.RuntimeService;
 import org.flowable.engine.TaskService;
 import org.flowable.engine.runtime.ProcessInstance;
@@ -37,6 +40,8 @@ class FlowInstanceCommentsTest {
     private TaskService taskService;
     @Autowired
     private FlowInstanceService instanceService;
+    @Autowired
+    private FlowTaskService taskBizService;
 
     @Test
     void listCommentsMapsFieldsAndIsoTime() {
@@ -80,6 +85,57 @@ class FlowInstanceCommentsTest {
         boolean hasComment = comments.stream()
                 .anyMatch(c -> "comment".equals(c.get("message")));
         assertTrue(hasComment, "应能读回 message=comment 的评论");
+    }
+
+    /**
+     * 写端补操作人回归（spec#1 阶段0 随附修复）：
+     * 通过 {@link FlowTaskService#complete} 真实写路径办理一个任务并附评论，
+     * 模拟 JwtAuthFilter 已设的 Flowable 操作人（数字 uid），断言读回评论的
+     * userId == 当前操作人数字 id（非 null）。这样前端「审批意见」才能据此解析作者姓名。
+     *
+     * 测试态不过 servlet filter，故此处直接 Authentication.setAuthenticatedUserId(...)
+     * 复现 filter 集中式落点的效果，并在 finally 清理，防止污染同线程后续测试。
+     */
+    @Test
+    void completeWritesCommentWithAuthenticatedUserId() {
+        final String actorId = "9101";
+        try {
+            Authentication.setAuthenticatedUserId(actorId);
+
+            ProcessInstance pi = runtimeService.createProcessInstanceBuilder()
+                    .processDefinitionKey("leave")
+                    .variable("applicantId", 9101L)
+                    .variable("days", 1)
+                    .variable("reason", "actor-test")
+                    .start();
+            assertNotNull(pi, "leave 流程应能发起");
+
+            Task task = taskService.createTaskQuery()
+                    .processInstanceId(pi.getId()).list().stream().findFirst().orElse(null);
+            assertNotNull(task, "应至少有一个用户任务");
+
+            // 把任务指派给本操作人，使归属校验（ensureTaskOperable 的 assignee 分支）直接通过，
+            // 聚焦验证「写评论带操作人」这一点，不受 supervisor 解析结果干扰。
+            taskService.setAssignee(task.getId(), actorId);
+
+            // 走真实业务写路径：complete 内部 taskService.addComment(...)
+            CompleteTaskRequest req = new CompleteTaskRequest();
+            req.setComment("同意");
+            req.setOutcome("approve");
+            taskBizService.complete(task.getId(), req, 9101L);
+
+            List<Map<String, Object>> comments = instanceService.listComments(pi.getId());
+            assertFalse(comments.isEmpty(), "办理后应至少有一条评论");
+
+            Map<String, Object> mine = comments.stream()
+                    .filter(c -> "同意".equals(c.get("message")))
+                    .findFirst().orElse(null);
+            assertNotNull(mine, "应能读回 message=同意 的评论");
+            assertEquals(actorId, mine.get("userId"),
+                    "评论 userId 应为当前操作人数字 id（非 null），实际: " + mine.get("userId"));
+        } finally {
+            Authentication.setAuthenticatedUserId(null);
+        }
     }
 
     @Test
