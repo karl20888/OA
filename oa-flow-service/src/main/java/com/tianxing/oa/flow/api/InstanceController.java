@@ -53,6 +53,11 @@ public class InstanceController {
         return svc.history(id);
     }
 
+    @GetMapping("/instances/{id}/comments")
+    public List<Map<String, Object>> comments(@PathVariable String id) {
+        return svc.listComments(id);
+    }
+
     @PostMapping("/instances/{id}/withdraw")
     public Map<String, Object> withdraw(@PathVariable String id, @RequestBody(required = false) ReasonReq req) {
         svc.withdraw(id, req != null ? req.getReason() : null, currentUserId());

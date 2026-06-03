@@ -19,6 +19,8 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.*;
+import java.time.OffsetDateTime;
+import java.time.ZoneId;
 
 @Service
 public class FlowInstanceService {
@@ -136,6 +138,36 @@ public class FlowInstanceService {
             out.add(m);
         }
         return out;
+    }
+
+    /**
+     * 审批意见列表（契约 C1）：读 Flowable 评论（taskService.addComment 写入的），
+     * 映射为 {taskId,type,userId,time(ISO8601),message}。按时间正序。
+     * time 用系统默认时区转 ISO8601 带偏移量字符串，前端 new Date() 可直接解析。
+     */
+    public List<Map<String, Object>> listComments(String instanceId) {
+        List<org.flowable.engine.task.Comment> comments =
+                taskService.getProcessInstanceComments(instanceId);
+        List<Map<String, Object>> out = new ArrayList<>(comments.size());
+        for (org.flowable.engine.task.Comment c : comments) {
+            Map<String, Object> m = new LinkedHashMap<>();
+            m.put("taskId",  c.getTaskId());
+            m.put("type",    c.getType());
+            m.put("userId",  c.getUserId());
+            m.put("time",    toIso(c.getTime()));
+            m.put("message", c.getFullMessage());
+            out.add(m);
+        }
+        out.sort(Comparator.comparing(
+                x -> (String) x.get("time"),
+                Comparator.nullsLast(Comparator.naturalOrder())));
+        return out;
+    }
+
+    /** java.util.Date → ISO8601 带偏移量字符串（系统默认时区），null 安全。 */
+    private static String toIso(Date d) {
+        if (d == null) return null;
+        return OffsetDateTime.ofInstant(d.toInstant(), ZoneId.systemDefault()).toString();
     }
 
     /**
