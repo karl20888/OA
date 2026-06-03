@@ -160,7 +160,8 @@ async function load() {
           collected.push({
             level: 'mid', icon: markRaw(Van),
             text: `车辆预警 ${total} 项`, sub: parts.join('，'),
-            to: '/office/vehicles',
+            // 车辆是「行政办公」页内 tab，无独立路由，跳 /office 主页避免死链(NotFound)。
+            to: '/office',
           })
         }
       }).catch(() => { /* 隐藏该类 */ }),
