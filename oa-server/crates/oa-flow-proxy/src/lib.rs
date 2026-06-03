@@ -699,8 +699,8 @@ async fn my_approved(
     let mut search_body = json!({
         "applicantId": user.user_id,
         "status":      "completed",
-        "page":        q.page.unwrap_or(1),
-        "pageSize":    q.page_size.unwrap_or(20),
+        "page":        q.page.unwrap_or(1).max(1),
+        "pageSize":    q.page_size.unwrap_or(20).clamp(1, 100),
     });
     if let Some(pk) = q.process_key.filter(|s| !s.is_empty()) {
         search_body["processKey"] = json!(pk);
@@ -774,7 +774,8 @@ async fn cc_read(
     user: AuthUser,
     Path(id): Path<i64>,
 ) -> AppResult<ApiResponse<Value>> {
-    let n = sqlx::query(&format!(
+    // n==0(已读或非本人)与 n==1 一律幂等返回 ok，不暴露归属信息，故不接收 rows_affected。
+    sqlx::query(&format!(
         "UPDATE flow_cc SET read_at = {now}
          WHERE id = ? AND cc_user_id = ? AND read_at IS NULL",
         now = oa_infra::dialect::NOW
@@ -782,10 +783,7 @@ async fn cc_read(
     .bind(id)
     .bind(user.user_id)
     .execute(&st.pool)
-    .await?
-    .rows_affected();
-    // n==0 可能是已读或非本人；幂等返回 ok，不暴露归属信息
-    let _ = n;
+    .await?;
     Ok(ApiResponse::ok(json!({ "ok": true })))
 }
 
