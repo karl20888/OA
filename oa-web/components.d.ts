@@ -8,6 +8,7 @@ export {}
 declare module 'vue' {
   export interface GlobalComponents {
     AppHeader: typeof import('./src/components/AppHeader.vue')['default']
+    ApprovalDrawer: typeof import('./src/components/flow/ApprovalDrawer.vue')['default']
     AppSidebar: typeof import('./src/components/AppSidebar.vue')['default']
     AppTabBar: typeof import('./src/components/AppTabBar.vue')['default']
     BpmnModeler: typeof import('./src/components/BpmnModeler.vue')['default']
@@ -67,6 +68,7 @@ declare module 'vue' {
     PageStub: typeof import('./src/components/PageStub.vue')['default']
     RouterLink: typeof import('vue-router')['RouterLink']
     RouterView: typeof import('vue-router')['RouterView']
+    UserPicker: typeof import('./src/components/flow/UserPicker.vue')['default']
   }
   export interface ComponentCustomProperties {
     vLoading: typeof import('element-plus/es')['ElLoadingDirective']
