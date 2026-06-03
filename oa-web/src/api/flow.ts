@@ -280,6 +280,8 @@ export interface FlowDraftSummary {
 export interface FlowDraft extends FlowDraftSummary {
   bpmnXml: string
   formSchemaJson?: string
+  /** 向导模型 JSON 字符串（FlowWizardModel 序列化）；高级模式存空。与后端 flow_definition_draft.wizard_model 对齐。 */
+  wizardModel?: string
 }
 
 export interface CreateDraft {
@@ -289,6 +291,8 @@ export interface CreateDraft {
   bpmnXml: string
   formSchemaJson?: string
   remark?: string
+  /** 向导模型 JSON 字符串（JSON.stringify(FlowWizardModel)）；向导模式必传，高级模式可省。 */
+  wizardModel?: string
 }
 
 export interface UpdateDraft {
@@ -297,6 +301,8 @@ export interface UpdateDraft {
   bpmnXml?: string
   formSchemaJson?: string
   remark?: string
+  /** 向导模型 JSON 字符串；置空字符串表示清除（转为高级模式）。 */
+  wizardModel?: string
 }
 
 export const draftApi = {

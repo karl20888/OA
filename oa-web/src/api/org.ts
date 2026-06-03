@@ -112,6 +112,12 @@ export interface RoleUpdateReq {
   remark?: string
 }
 
+/** 角色下拉选项（向导审批人=role / 抄送=role 用）：label=role_name, value=role_code。 */
+export interface RoleOption {
+  label: string   // 角色名称 role_name
+  value: string   // 角色编码 role_code（WizardNode.approverValue / WizardCc.value 使用）
+}
+
 export interface RoleUserDTO {
   id: string
   username: string
@@ -191,6 +197,11 @@ export const orgApi = {
   createRole(req: RoleCreateReq)                     { return http.post<any, { id: string }>('/org/roles', req) },
   updateRole(id: string, req: RoleUpdateReq)         { return http.put<any, { ok: boolean }>(`/org/roles/${id}`, req) },
   deleteRole(id: string)                             { return http.delete<any, { ok: boolean }>(`/org/roles/${id}`) },
+  /** 角色下拉选项（label=role_name, value=role_code）；复用 GET /org/roles，向导审批人/抄送下拉用。 */
+  async roleOptions(): Promise<RoleOption[]> {
+    const roles = await http.get<any, RoleDTO[]>('/org/roles')
+    return roles.map(r => ({ label: r.roleName, value: r.roleCode }))
+  },
 
   // ── W3b ──
   moveDept(id: string, newParentId: number | null) {
