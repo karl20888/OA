@@ -184,7 +184,7 @@
           <template #default="{ row }">
             <a
               class="td-title"
-              @click="goDetail()"
+              @click="openDrawer(row)"
             >{{ row.processName || row.processKey }} · {{ row.name }}</a>
           </template>
         </el-table-column>
@@ -267,6 +267,15 @@
         </el-table-column>
       </el-table>
     </section>
+
+    <!-- 待办审批抽屉 -->
+    <ApprovalDrawer
+      v-model:visible="drawerVisible"
+      :instance-id="drawerInstanceId"
+      :task-id="drawerTaskId"
+      mode="act"
+      @done="onDrawerDone"
+    />
   </div>
 </template>
 
@@ -291,6 +300,7 @@ import { useAuthStore } from '@/stores/auth'
 import { flowApi, type FlowTask } from '@/api/flow'
 import { notificationApi, type Notification } from '@/api/notification'
 import ImportantAlerts from '@/components/workbench/ImportantAlerts.vue'
+import ApprovalDrawer from '@/components/flow/ApprovalDrawer.vue'
 
 use([CanvasRenderer, LineChart, BarChart, GridComponent, TooltipComponent, LegendComponent, TitleComponent])
 
@@ -346,6 +356,19 @@ async function loadTodos() {
   } finally {
     todoLoading.value = false
   }
+}
+
+// 待办审批抽屉
+const drawerVisible    = ref(false)
+const drawerInstanceId = ref<string>('')
+const drawerTaskId     = ref<string>('')
+function openDrawer(row: FlowTask) {
+  drawerInstanceId.value = row.processInstanceId
+  drawerTaskId.value     = row.id
+  drawerVisible.value    = true
+}
+async function onDrawerDone() {
+  await Promise.all([loadTodos(), loadDashboard()])
 }
 
 async function onApprove(row: FlowTask) {

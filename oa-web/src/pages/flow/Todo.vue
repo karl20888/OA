@@ -125,7 +125,10 @@
         >
           <template #default="{ row }">
             <div class="cell-title">
-              <a class="link">{{ row.processName || row.processKey }} · {{ row.name }}</a>
+              <a
+                class="link"
+                @click="openDrawer(row)"
+              >{{ row.processName || row.processKey }} · {{ row.name }}</a>
               <div class="cell-meta">
                 <el-tag
                   size="small"
@@ -209,7 +212,7 @@
               <el-button
                 size="small"
                 type="primary"
-                @click="onApprove(row)"
+                @click="actions.approve(row)"
               >
                 同意
               </el-button>
@@ -217,21 +220,25 @@
                 size="small"
                 type="danger"
                 plain
-                @click="onReject(row)"
+                @click="actions.reject(row)"
               >
                 拒绝
               </el-button>
               <el-button
                 size="small"
                 plain
-                @click="onTransfer(row)"
+                @click="actions.transfer(row)"
               >
                 转办
               </el-button>
             </template>
-            <template v-else>
-              <span class="muted">已办</span>
-            </template>
+            <el-button
+              size="small"
+              plain
+              @click="openDrawer(row)"
+            >
+              查看
+            </el-button>
           </template>
         </el-table-column>
       </el-table>
@@ -249,6 +256,59 @@
         />
       </div>
     </div>
+
+    <!-- 审批抽屉 -->
+    <ApprovalDrawer
+      v-model:visible="drawerVisible"
+      :instance-id="drawerInstanceId"
+      :task-id="drawerTaskId"
+      :mode="drawerMode"
+      @done="load"
+    />
+
+    <!-- 行内转办/加签选人 -->
+    <UserPicker
+      :visible="actions.picker.visible"
+      :multiple="actions.picker.multiple"
+      :title="actions.picker.title"
+      :model-value="actions.picker.multiple ? [] : ''"
+      @update:visible="(v: boolean) => { if (!v) actions.onPickerCancel(); actions.picker.visible = v }"
+      @confirm="actions.onPickerConfirm"
+    />
+
+    <!-- 行内退回选节点 -->
+    <el-dialog
+      v-model="actions.nodePick.visible"
+      :title="actions.nodePick.title"
+      width="420px"
+      append-to-body
+      @close="actions.onNodePickCancel"
+    >
+      <el-select
+        v-model="returnTarget"
+        placeholder="选择退回到的历史节点"
+        style="width:100%"
+      >
+        <el-option
+          v-for="o in actions.nodePick.options"
+          :key="o.activityId"
+          :label="o.label"
+          :value="o.activityId"
+        />
+      </el-select>
+      <template #footer>
+        <el-button @click="actions.nodePick.visible = false; actions.onNodePickCancel()">
+          取消
+        </el-button>
+        <el-button
+          type="primary"
+          :disabled="!returnTarget"
+          @click="actions.onNodePickConfirm(returnTarget)"
+        >
+          确定
+        </el-button>
+      </template>
+    </el-dialog>
   </div>
 </template>
 
@@ -257,6 +317,9 @@ import { reactive, ref, onActivated } from 'vue'
 import { Search, Refresh, Check, Close } from '@element-plus/icons-vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { flowApi, type FlowTask } from '@/api/flow'
+import ApprovalDrawer from '@/components/flow/ApprovalDrawer.vue'
+import UserPicker from '@/components/flow/UserPicker.vue'
+import { useTaskActions } from '@/composables/useTaskActions'
 
 const loading = ref(false)
 const rows = ref<FlowTask[]>([])
@@ -264,6 +327,23 @@ const total = ref(0)
 const selected = ref<FlowTask[]>([])
 
 const page = reactive({ current: 1, size: 20 })
+
+// 抽屉状态
+const drawerVisible    = ref(false)
+const drawerInstanceId = ref<string>('')
+const drawerTaskId     = ref<string>('')
+const drawerMode       = ref<'act' | 'view'>('act')
+const returnTarget     = ref('')
+
+function openDrawer(row: FlowTask) {
+  drawerInstanceId.value = row.processInstanceId
+  drawerTaskId.value     = row.id
+  drawerMode.value       = filter.includeFinished ? 'view' : 'act'
+  drawerVisible.value    = true
+}
+
+// 行内单条动作（收敛裸 prompt 到公共 composable）
+const actions = useTaskActions(load)
 
 const filter = reactive({
   keyword:    '',
@@ -298,56 +378,6 @@ function resetFilter() {
   filter.includeFinished = false
   page.current = 1
   load()
-}
-
-async function onApprove(row: FlowTask) {
-  try {
-    const { value: comment } = await ElMessageBox.prompt('请输入审批意见（可选）', '同意', {
-      confirmButtonText: '同意',
-      cancelButtonText:  '取消',
-      inputType: 'textarea',
-      inputValue: '同意',
-    })
-    await flowApi.approve(row.id, comment || '同意')
-    ElMessage.success('已同意')
-    await load()
-  } catch (e: any) {
-    if (e !== 'cancel' && e?.message !== 'cancel') {
-      // 接口错误已被拦截器提示
-    }
-  }
-}
-
-async function onReject(row: FlowTask) {
-  try {
-    const { value: comment } = await ElMessageBox.prompt('请输入拒绝原因', '拒绝', {
-      confirmButtonText: '拒绝',
-      cancelButtonText:  '取消',
-      inputType: 'textarea',
-      inputValidator: (v) => !!v && v.trim().length > 0 || '拒绝必须填写原因',
-    })
-    await flowApi.reject(row.id, comment)
-    ElMessage.success('已拒绝')
-    await load()
-  } catch (e: any) {
-    if (e !== 'cancel' && e?.message !== 'cancel') { /* 错误已提示 */ }
-  }
-}
-
-async function onTransfer(row: FlowTask) {
-  try {
-    const { value: toUserId } = await ElMessageBox.prompt('转办给（用户 ID）', '转办', {
-      confirmButtonText: '转办',
-      cancelButtonText:  '取消',
-      inputPattern: /^\d+$/,
-      inputErrorMessage: '请输入数字 user ID',
-    })
-    await flowApi.transfer(row.id, toUserId)
-    ElMessage.success('已转办')
-    await load()
-  } catch (e: any) {
-    if (e !== 'cancel' && e?.message !== 'cancel') { /* */ }
-  }
 }
 
 async function batchApprove() {
