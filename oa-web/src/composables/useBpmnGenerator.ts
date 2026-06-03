@@ -15,6 +15,15 @@ function esc(s: unknown): string {
     .replace(/'/g, '&apos;')
 }
 
+/**
+ * SpEL 字符串字面量转义：把值里的单引号翻倍（SpEL 用 '' 表示字面单引号）。
+ * 必须在嵌入 `'...'` SpEL 字面量「之前」调用，再交给 esc() 做 XML 转义；
+ * 否则自由文本(条件值/角色code)里的 ' 会击穿 SpEL 字面量，致条件恒真/越权(运行期注入)。
+ */
+function spelStr(s: unknown): string {
+  return String(s ?? '').replace(/'/g, "''")
+}
+
 const PROCESS_KEY_RE = /^[a-zA-Z][a-zA-Z0-9_-]*$/
 
 /** op → SpEL 运算符（用 XML 实体，因将嵌入 ${...} 文本节点/属性）。 */
@@ -25,7 +34,7 @@ const OP_MAP: Record<WizardCondition['op'], string> = {
 /** 数值不加引号；字符串加单引号（值本身仍走 esc）。 */
 function renderConditionValue(value: string | number): string {
   const isNum = typeof value === 'number' || /^-?\d+(\.\d+)?$/.test(String(value).trim())
-  return isNum ? String(value).trim() : `'${esc(String(value))}'`
+  return isNum ? String(value).trim() : `'${esc(spelStr(String(value)))}'`
 }
 
 /** 生成 conditionExpression 文本：${field op value}。 */
@@ -51,7 +60,7 @@ function collectionExpr(n: WizardNode): string {
     case 'deptLeader': return '${candidate.deptLeaderList(applicantId)}'
     case 'topLeader':  return '${candidate.topLeaderList(applicantId)}'
     case 'user':       return `\${candidate.userList(${n.approverValue ?? ''})}`
-    case 'role':       return `\${candidate.roleList('${n.approverValue ?? ''}')}`
+    case 'role':       return `\${candidate.roleList('${spelStr(n.approverValue ?? '')}')}`
     default:           return ''
   }
 }
@@ -101,7 +110,7 @@ function buildUserTask(n: WizardNode, idx: number, formKey: string): string {
   let attrs = `id="${id}" name="${esc(n.name)}" flowable:formKey="${esc(formKey)}"`
   if (!multi) {
     if (n.approverType === 'role') {
-      attrs += ` flowable:candidateUsers="${esc(`\${candidate.role('${n.approverValue ?? ''}')}`)}"`
+      attrs += ` flowable:candidateUsers="${esc(`\${candidate.role('${spelStr(n.approverValue ?? '')}')}`)}"`
     } else {
       attrs += ` flowable:assignee="${esc(singleAssigneeExpr(n))}"`
     }
