@@ -250,47 +250,10 @@ async fn start_instance(
     if !body.is_object() {
         body = json!({});
     }
-    // 抄送名单（C3）：从请求体取出后移除，不转发给 Java（Flowable 不认）。
-    let mut cc_user_ids: Vec<i64> = body
-        .get("ccUserIds")
-        .and_then(|v| v.as_array())
-        .map(|arr| arr.iter().filter_map(|x| x.as_i64()).collect())
-        .unwrap_or_default();
-    // 角色抄送（方案 B）：前端可传 ccRoleCodes（角色 code 数组），后端展开为 userIds 并入抄送名单。
-    // 复用「发起时一次性抄送」机制；与节点级"办结抄送"等价（P1 时机简化，详见 spec#2 §8 取舍）。
-    // SQL 与 oa-org resolve.rs::resolve_role 口径一致：sys_user_role.role_code 直存角色 code。
-    let cc_role_codes: Vec<String> = body
-        .get("ccRoleCodes")
-        .and_then(|v| v.as_array())
-        .map(|arr| {
-            arr.iter()
-                .filter_map(|x| x.as_str().map(|s| s.to_string()))
-                .collect()
-        })
-        .unwrap_or_default();
-    for code in &cc_role_codes {
-        // 角色 code → 该角色全部启用用户 id（与 candidate.role 解析口径一致）。
-        let ids: Vec<i64> = sqlx::query_scalar(
-            "SELECT u.id FROM sys_user u
-             INNER JOIN sys_user_role ur ON u.id = ur.user_id
-             WHERE ur.role_code = ? AND u.status = 1 AND u.deleted_at IS NULL",
-        )
-        .bind(code)
-        .fetch_all(&st.pool)
-        .await
-        .unwrap_or_default();
-        cc_user_ids.extend(ids);
-    }
-    // 去重 + 限量：抄送名单来自前端,封顶 50 条防资源放大(逐条 INSERT)。
-    cc_user_ids.sort_unstable();
-    cc_user_ids.dedup();
-    cc_user_ids.truncate(50);
-    let process_key_for_cc = body
-        .get("processKey")
-        .and_then(|v| v.as_str())
-        .unwrap_or("")
-        .to_string();
     if let Some(obj) = body.as_object_mut() {
+        // 方案A：移除「发起时一次性抄送」。抄送改为节点办结时由 Java 读 oa:cc 触发，
+        // 经 flow.task.completed 事件 → outbox 写 flow_cc；发起时不再解析/写库。
+        // 仍清掉前端可能残留的 cc 字段，避免转发给 Java（Flowable 不认）。
         obj.remove("ccUserIds");
         obj.remove("ccRoleCodes");
         // 申请人身份只能由 AuthUser(已鉴权的登录态)决定,**无条件覆盖**前端传入,
@@ -329,48 +292,6 @@ async fn start_instance(
             forward_auth(&headers).as_deref(),
         )
         .await?;
-
-    // 发起成功 → 批量写抄送（失败不影响发起结果，仅记日志）。
-    if !cc_user_ids.is_empty() {
-        let instance_id = out
-            .get("instanceId")
-            .or_else(|| out.get("id"))
-            .and_then(|v| v.as_str())
-            .unwrap_or("")
-            .to_string();
-        let title = out
-            .get("processName")
-            .and_then(|v| v.as_str())
-            .filter(|s| !s.is_empty())
-            .map(|s| s.to_string())
-            .or_else(|| {
-                out.get("processKey")
-                    .and_then(|v| v.as_str())
-                    .map(|s| s.to_string())
-            })
-            .unwrap_or_else(|| process_key_for_cc.clone());
-        let process_key = out
-            .get("processKey")
-            .and_then(|v| v.as_str())
-            .map(|s| s.to_string())
-            .unwrap_or(process_key_for_cc);
-        for cc in &cc_user_ids {
-            if let Err(e) = sqlx::query(
-                "INSERT INTO flow_cc(instance_id, process_key, title, cc_user_id, from_user_id)
-                 VALUES (?, ?, ?, ?, ?)",
-            )
-            .bind(&instance_id)
-            .bind(&process_key)
-            .bind(&title)
-            .bind(cc)
-            .bind(user.user_id)
-            .execute(&st.pool)
-            .await
-            {
-                tracing::warn!("写 flow_cc 失败 instance={instance_id} cc={cc}: {e}");
-            }
-        }
-    }
     Ok(ApiResponse::ok(out))
 }
 
