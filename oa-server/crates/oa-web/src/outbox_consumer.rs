@@ -155,6 +155,70 @@ async fn dispatch_business<'e>(
     instance_id: Option<&str>,
     payload: &Value,
 ) -> sqlx::Result<()> {
+    // 节点办结抄送(方案A)：flow.task.completed 携带该节点 oa:cc 解析出的被抄送人列表，
+    // 逐条写 flow_cc（去重沿用 spec#1 写法）。与 flow.approved 业务回写互斥（不同 routing_key）。
+    if routing_key == "flow.task.completed" {
+        let inst_id = payload
+            .get("instanceId")
+            .or_else(|| payload.get("processInstanceId"))
+            .and_then(|x| x.as_str());
+        let cc_ids: Vec<i64> = payload
+            .get("cc")
+            .and_then(|x| x.as_array())
+            .map(|arr| arr.iter().filter_map(|v| v.as_i64()).collect())
+            .unwrap_or_default();
+        if let Some(iid) = inst_id {
+            if !cc_ids.is_empty() {
+                let pk = payload.get("processKey").and_then(|x| x.as_str());
+                // title：processName 优先，回退 processKey
+                let title = payload
+                    .get("processName")
+                    .and_then(|x| x.as_str())
+                    .filter(|s| !s.is_empty())
+                    .or(pk);
+                // 操作人 id（字符串）→ i64，作 from_user_id
+                let from_uid: Option<i64> = payload
+                    .get("operatorId")
+                    .or_else(|| payload.get("assignee"))
+                    .and_then(|x| x.as_str())
+                    .and_then(|s| s.parse::<i64>().ok());
+                // 去重 + 限量 50，防资源放大
+                let mut uniq: Vec<i64> = cc_ids;
+                uniq.sort_unstable();
+                uniq.dedup();
+                uniq.truncate(50);
+                for cc in uniq {
+                    // 幂等：同 (instance_id, cc_user_id) 已存在则跳过，避免重复消费/多节点重复抄送
+                    let exists: i64 = sqlx::query_scalar(
+                        "SELECT EXISTS(SELECT 1 FROM flow_cc WHERE instance_id = ? AND cc_user_id = ?)",
+                    )
+                    .bind(iid)
+                    .bind(cc)
+                    .fetch_one(&mut **tx)
+                    .await?;
+                    if exists != 0 {
+                        continue;
+                    }
+                    sqlx::query(
+                        "INSERT INTO flow_cc(instance_id, process_key, title, cc_user_id, from_user_id)
+                         VALUES (?, ?, ?, ?, ?)",
+                    )
+                    .bind(iid)
+                    .bind(pk)
+                    .bind(title)
+                    .bind(cc)
+                    .bind(from_uid)
+                    .execute(&mut **tx)
+                    .await?;
+                }
+                tracing::info!(
+                    instance = iid,
+                    "[outbox-consumer] flow.task.completed → flow_cc"
+                );
+            }
+        }
+        return Ok(());
+    }
     if routing_key != "flow.approved" {
         return Ok(());
     }
