@@ -7,6 +7,16 @@ import { installPassiveEventDefaults } from './utils/passive-events'
 import { whitelistIcons } from './config/icons'
 import App from './App.vue'
 import router from './router'
+
+// 命令式服务（ElMessage/ElMessageBox/ElNotification/ElLoading）的样式 unplugin 的
+// ElementPlusResolver 不会随调用自动注入（它只为模板组件按需注样式），须在此显式引入，
+// 否则这些弹窗/提示会丢失 el-overlay 居中与 el-message-box 边框样式、错位到左上角。
+import 'element-plus/theme-chalk/el-overlay.css'
+import 'element-plus/theme-chalk/el-message-box.css'
+import 'element-plus/theme-chalk/el-message.css'
+import 'element-plus/theme-chalk/el-notification.css'
+import 'element-plus/theme-chalk/el-loading.css'
+
 import './styles/global.scss'
 
 // 须在任何组件挂载 / echarts 初始化之前执行,消除滚轮事件的 non-passive 违规警告。

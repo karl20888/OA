@@ -518,9 +518,6 @@ const filteredTodos = computed(() => {
   return list
 })
 
-function goDetail() {
-  router.push('/flow/todo')
-}
 function goKpi(to?: string) {
   if (to) router.push(to)
 }
