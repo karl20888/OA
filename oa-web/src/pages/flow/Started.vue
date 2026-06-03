@@ -15,12 +15,21 @@
         :model="filter"
       >
         <el-form-item label="流程">
-          <el-input
+          <el-select
             v-model="filter.processKey"
-            placeholder="processKey"
+            placeholder="全部流程"
             clearable
-            style="width:160px"
-          />
+            filterable
+            style="width: 200px"
+            @change="load"
+          >
+            <el-option
+              v-for="d in defs"
+              :key="d.key"
+              :label="d.name"
+              :value="d.key"
+            />
+          </el-select>
         </el-form-item>
         <el-form-item label="业务键">
           <el-input
@@ -182,18 +191,23 @@
         />
       </div>
     </div>
+
+    <ApprovalDrawer
+      v-model:visible="drawerVisible"
+      :instance-id="drawerInstanceId"
+      mode="view"
+    />
   </div>
 </template>
 
 <script setup lang="ts">
-import { reactive, ref, onActivated } from 'vue'
-import { useRouter } from 'vue-router'
+import { reactive, ref, onActivated, onMounted } from 'vue'
 import { Search, Refresh } from '@element-plus/icons-vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { flowApi, type FlowInstance } from '@/api/flow'
+import { flowApi, type FlowInstance, type FlowDefinition } from '@/api/flow'
+import ApprovalDrawer from '@/components/flow/ApprovalDrawer.vue'
 import { useAuthStore } from '@/stores/auth'
 
-const router    = useRouter()
 const authStore = useAuthStore()
 
 const loading = ref(false)
@@ -205,6 +219,12 @@ const filter  = reactive<{ processKey: string; businessKey: string; status: 'run
   businessKey: '',
   status:     '',
 })
+
+// 「流程」筛选下拉候选（Task 23：替代手敲 processKey）
+const defs = ref<FlowDefinition[]>([])
+async function loadDefs() {
+  try { defs.value = await flowApi.listDefinitions() } catch { /* 拦截器已提示 */ }
+}
 
 async function load() {
   loading.value = true
@@ -233,8 +253,11 @@ function reset() {
   load()
 }
 
+const drawerVisible    = ref(false)
+const drawerInstanceId = ref<string>('')
 function goDetail(row: FlowInstance) {
-  router.push(`/flow/instances/${encodeURIComponent(row.id)}`)
+  drawerInstanceId.value = row.id
+  drawerVisible.value = true
 }
 
 async function onWithdraw(row: FlowInstance) {
@@ -260,6 +283,7 @@ function fmtTime(t?: string): string {
   return `${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`
 }
 
+onMounted(loadDefs)
 onActivated(load)
 </script>
 

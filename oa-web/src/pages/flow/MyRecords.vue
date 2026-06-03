@@ -6,7 +6,7 @@
           我的全部审批记录
         </h2>
         <p class="page-subtitle">
-          通用业务归档（biz_generic_record）+ 专用业务（leave / expense / overtime）
+          通用业务归档 + 专用业务（请假 / 报销 / 加班）审批记录
         </p>
       </div>
       <div class="hd-actions">
@@ -77,15 +77,33 @@
           width="160"
         >
           <template #default="{ row }">
-            {{ row.applicantUsername || `user-${row.applicantId || '?'}` }}
+            {{ row.applicantUsername || nameOf(row.applicantId) }}
           </template>
         </el-table-column>
         <el-table-column
-          label="表单 vars 摘要"
-          min-width="320"
+          label="表单摘要"
+          min-width="340"
         >
           <template #default="{ row }">
-            <code class="json">{{ summarize(row.payload) }}</code>
+            <el-descriptions
+              v-if="summarize(row.payload).length"
+              :column="1"
+              size="small"
+              border
+              class="vars-desc"
+            >
+              <el-descriptions-item
+                v-for="p in summarize(row.payload)"
+                :key="p.k"
+                :label="p.k"
+              >
+                {{ p.v }}
+              </el-descriptions-item>
+            </el-descriptions>
+            <span
+              v-else
+              class="muted"
+            >（无业务字段）</span>
           </template>
         </el-table-column>
         <el-table-column
@@ -124,14 +142,21 @@
         />
       </el-table>
     </div>
+
+    <ApprovalDrawer
+      v-model:visible="drawerVisible"
+      :instance-id="drawerInstanceId"
+      mode="view"
+    />
   </div>
 </template>
 
 <script setup lang="ts">
 import { ref, onActivated } from 'vue'
-import { useRouter } from 'vue-router'
 import { Refresh } from '@element-plus/icons-vue'
 import http from '@/api/client'
+import ApprovalDrawer from '@/components/flow/ApprovalDrawer.vue'
+import { useUserNames } from '@/composables/useUserNames'
 
 interface GenericRow {
   id: number
@@ -156,11 +181,14 @@ const PROCESS_KEYS = [
   { label: '对外发文 outgoing-doc',      value: 'outgoing-doc' },
 ]
 
-const router  = useRouter()
 const loading = ref(false)
 const rows    = ref<GenericRow[]>([])
 const scope   = ref<'mine' | 'all'>('mine')
 const processKey = ref<string>('')
+
+const { nameOf, preload } = useUserNames()
+const drawerVisible    = ref(false)
+const drawerInstanceId = ref<string>('')
 
 async function load() {
   loading.value = true
@@ -172,23 +200,29 @@ async function load() {
         limit: 200,
       },
     })
+    preload(rows.value.map(r => r.applicantId).filter((x): x is number => x != null))
   } finally { loading.value = false }
 }
 
-function goDetail(row: GenericRow) { router.push(`/flow/instances/${encodeURIComponent(row.instanceId)}`) }
+function goDetail(row: GenericRow) {
+  drawerInstanceId.value = row.instanceId
+  drawerVisible.value = true
+}
 
-function summarize(payload: string): string {
+function summarize(payload: string): { k: string; v: string }[] {
   try {
     const obj = JSON.parse(payload || '{}')
     const skip = new Set(['lastOutcome', 'lastApprover', 'applicantId', 'applicantUsername'])
-    const pairs: string[] = []
+    const pairs: { k: string; v: string }[] = []
     for (const [k, v] of Object.entries(obj)) {
       if (skip.has(k)) continue
-      pairs.push(`${k}=${typeof v === 'object' ? JSON.stringify(v) : String(v)}`)
-      if (pairs.length >= 5) break
+      pairs.push({ k, v: typeof v === 'object' ? JSON.stringify(v) : String(v) })
+      if (pairs.length >= 6) break
     }
-    return pairs.length ? pairs.join(', ') : '(无业务字段)'
-  } catch { return payload }
+    return pairs
+  } catch {
+    return payload ? [{ k: 'raw', v: payload }] : []
+  }
 }
 
 onActivated(load)
@@ -199,7 +233,8 @@ onActivated(load)
 .rec-page { display: flex; flex-direction: column; gap: $sp-4; }
 .page-header { display: flex; justify-content: space-between; align-items: center; gap: $sp-3; }
 .hd-actions { display: flex; gap: $sp-3; align-items: center; }
-.json { color: $text-primary; font-size: 12px; word-break: break-all; }
 .mono { font-family: ui-monospace, monospace; font-size: 13px; }
 .link { color: var(--brand-primary); cursor: pointer; }
+.muted { color: $text-tertiary; }
+.vars-desc { :deep(.el-descriptions__label) { width: 110px; } }
 </style>

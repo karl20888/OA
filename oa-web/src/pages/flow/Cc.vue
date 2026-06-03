@@ -1,12 +1,25 @@
 <template>
   <div class="cc-page">
     <header class="page-header">
-      <h2 class="page-title">
-        抄送给我
-      </h2>
-      <p class="page-subtitle">
-        您参与过的、已完成的流程任务（已办列表）
-      </p>
+      <div>
+        <h2 class="page-title">
+          抄送给我
+        </h2>
+        <p class="page-subtitle">
+          流程发起人抄送给您知会的流程（点击行查看并标记已读）
+        </p>
+      </div>
+      <el-radio-group
+        v-model="status"
+        @change="onStatusChange"
+      >
+        <el-radio-button value="unread">
+          未读{{ unreadCount ? `（${unreadCount}）` : '' }}
+        </el-radio-button>
+        <el-radio-button value="all">
+          全部
+        </el-radio-button>
+      </el-radio-group>
     </header>
 
     <div
@@ -17,7 +30,8 @@
         :data="rows"
         stripe
         style="width:100%"
-        empty-text="暂无抄送 / 已办"
+        empty-text="暂无抄送"
+        @row-click="onRowClick"
       >
         <el-table-column
           type="index"
@@ -29,10 +43,7 @@
           min-width="280"
         >
           <template #default="{ row }">
-            <a
-              class="link"
-              @click="goDetail(row)"
-            >{{ row.processName || row.processKey }} · {{ row.name }}</a>
+            <a class="link">{{ row.title || row.processKey }}</a>
             <div class="cell-meta">
               <el-tag
                 size="small"
@@ -40,8 +51,23 @@
               >
                 {{ row.processKey }}
               </el-tag>
-              <span class="muted small">节点 {{ row.nodeKey }}</span>
+              <el-tag
+                v-if="!row.readAt"
+                size="small"
+                type="danger"
+                effect="plain"
+              >
+                未读
+              </el-tag>
             </div>
+          </template>
+        </el-table-column>
+        <el-table-column
+          label="抄送人"
+          width="160"
+        >
+          <template #default="{ row }">
+            {{ nameOf(row.fromUserId) }}
           </template>
         </el-table-column>
         <el-table-column
@@ -49,76 +75,86 @@
           width="160"
         >
           <template #default="{ row }">
-            <code class="mono">{{ row.processInstanceId.slice(0, 12) }}…</code>
+            <code class="mono">{{ row.instanceId.slice(0, 12) }}…</code>
           </template>
         </el-table-column>
         <el-table-column
-          label="完成时间"
+          label="抄送时间"
           width="180"
         >
           <template #default="{ row }">
-            {{ fmtTime(row.endTime) }}
-          </template>
-        </el-table-column>
-        <el-table-column
-          label="耗时"
-          width="100"
-        >
-          <template #default="{ row }">
-            {{ fmtDuration(row.durationInMillis) }}
+            {{ fmtTime(row.createdAt) }}
           </template>
         </el-table-column>
       </el-table>
 
       <div class="pagination">
-        <el-pagination
-          v-model:current-page="page.current"
-          v-model:page-size="page.size"
-          background
-          layout="total, sizes, prev, pager, next, jumper"
-          :total="total"
-          :page-sizes="[10, 20, 50, 100]"
-          @current-change="load"
-          @size-change="load"
-        />
+        <span class="muted">共 {{ rows.length }} 条</span>
       </div>
     </div>
+
+    <ApprovalDrawer
+      v-model:visible="drawerVisible"
+      :instance-id="drawerInstanceId"
+      mode="view"
+    />
   </div>
 </template>
 
 <script setup lang="ts">
-import { reactive, ref, onActivated } from 'vue'
-import { useRouter } from 'vue-router'
-import { flowApi, type FlowTask } from '@/api/flow'
-import { useAuthStore } from '@/stores/auth'
+import { ref, onActivated } from 'vue'
+import { ccApi, type FlowCc } from '@/api/flow'
+import ApprovalDrawer from '@/components/flow/ApprovalDrawer.vue'
+import { useUserNames } from '@/composables/useUserNames'
 
-const router    = useRouter()
-const authStore = useAuthStore()
+const { nameOf, preload } = useUserNames()
 
 const loading = ref(false)
-const rows    = ref<FlowTask[]>([])
-const total   = ref(0)
-const page    = reactive({ current: 1, size: 20 })
+const rows    = ref<FlowCc[]>([])
+const status  = ref<'unread' | 'all'>('unread')
+const unreadCount = ref(0)
+
+const drawerVisible    = ref(false)
+const drawerInstanceId = ref<string>('')
 
 async function load() {
   loading.value = true
   try {
-    const me = authStore.user?.id ? String(authStore.user.id) : undefined
-    const r = await flowApi.searchTasks({
-      assignee:        me,
-      includeFinished: true,
-      page:            page.current,
-      pageSize:        page.size,
-    })
-    rows.value  = r.items || []
-    total.value = r.total || 0
+    rows.value = await ccApi.ccList(status.value)
+    preload(rows.value.map(r => r.fromUserId).filter((x): x is number => x != null))
+  } catch {
+    rows.value = []
   } finally {
     loading.value = false
   }
+  loadUnread()
 }
 
-function goDetail(row: FlowTask) {
-  router.push(`/flow/instances/${encodeURIComponent(row.processInstanceId)}`)
+async function loadUnread() {
+  try {
+    const r = await ccApi.ccUnreadCount()
+    unreadCount.value = r?.count ?? 0
+  } catch { /* */ }
+}
+
+function onStatusChange() {
+  load()
+}
+
+async function onRowClick(row: FlowCc) {
+  drawerInstanceId.value = row.instanceId
+  drawerVisible.value = true
+  if (!row.readAt) {
+    try {
+      await ccApi.ccRead(row.id)
+      row.readAt = new Date().toISOString()
+      loadUnread()
+      // 未读视图下：标记已读后从当前列表移除
+      if (status.value === 'unread') {
+        rows.value = rows.value.filter(r => r.id !== row.id)
+      }
+    } catch { /* 拦截器已 toast */ }
+  }
 }
 
 function fmtTime(t?: string): string {
@@ -126,13 +162,7 @@ function fmtTime(t?: string): string {
   const d = new Date(t)
   if (isNaN(d.getTime())) return t
   const pad = (n: number) => n.toString().padStart(2, '0')
-  return `${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`
-}
-function fmtDuration(ms?: number): string {
-  if (!ms) return '—'
-  if (ms < 60_000) return `${Math.round(ms/1000)} 秒`
-  if (ms < 3600_000) return `${Math.round(ms/60_000)} 分`
-  return `${(ms/3600_000).toFixed(1)} 小时`
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`
 }
 
 onActivated(load)
@@ -142,10 +172,11 @@ onActivated(load)
 @use '@/styles/variables.scss' as *;
 
 .cc-page { display: flex; flex-direction: column; gap: $sp-5; }
+.page-header { display: flex; justify-content: space-between; align-items: center; }
 .link { color: var(--brand-primary); cursor: pointer; font-weight: 500; }
 .cell-meta { display: flex; gap: $sp-2; align-items: center; margin-top: 4px; }
-.muted { color: $text-tertiary; }
-.small { font-size: $fs-xs; }
+.muted { color: $text-tertiary; font-size: $fs-sm; }
 .mono  { font-family: ui-monospace, monospace; font-size: 13px; }
 .pagination { padding: $sp-4 $sp-5; display: flex; justify-content: flex-end; }
+:deep(.el-table__row) { cursor: pointer; }
 </style>

@@ -25,12 +25,21 @@
           />
         </el-form-item>
         <el-form-item label="流程">
-          <el-input
+          <el-select
             v-model="filter.processKey"
-            placeholder="processKey，如 leave"
+            placeholder="全部流程"
             clearable
-            style="width:200px"
-          />
+            filterable
+            style="width: 200px"
+            @change="load"
+          >
+            <el-option
+              v-for="d in defs"
+              :key="d.key"
+              :label="d.name"
+              :value="d.key"
+            />
+          </el-select>
         </el-form-item>
         <el-form-item label="范围">
           <el-radio-group
@@ -171,7 +180,7 @@
           width="120"
         >
           <template #default="{ row }">
-            <span v-if="row.assignee">user-{{ row.assignee }}</span>
+            <span v-if="row.assignee">{{ nameOf(row.assignee) }}</span>
             <span
               v-else
               class="muted"
@@ -313,18 +322,27 @@
 </template>
 
 <script setup lang="ts">
-import { reactive, ref, onActivated } from 'vue'
+import { reactive, ref, onActivated, onMounted } from 'vue'
 import { Search, Refresh, Check, Close } from '@element-plus/icons-vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { flowApi, type FlowTask } from '@/api/flow'
+import { flowApi, type FlowTask, type FlowDefinition } from '@/api/flow'
 import ApprovalDrawer from '@/components/flow/ApprovalDrawer.vue'
 import UserPicker from '@/components/flow/UserPicker.vue'
 import { useTaskActions } from '@/composables/useTaskActions'
+import { useUserNames } from '@/composables/useUserNames'
 
 const loading = ref(false)
 const rows = ref<FlowTask[]>([])
 const total = ref(0)
 const selected = ref<FlowTask[]>([])
+
+const defs = ref<FlowDefinition[]>([])
+async function loadDefs() {
+  try { defs.value = await flowApi.listDefinitions() } catch { /* 拦截器已提示 */ }
+}
+onMounted(loadDefs)
+
+const { nameOf, preload } = useUserNames()
 
 const page = reactive({ current: 1, size: 20 })
 
@@ -363,6 +381,7 @@ async function load() {
     })
     rows.value  = resp.items || []
     total.value = resp.total || 0
+    preload(rows.value.map((t) => t.assignee).filter((x): x is string => !!x))
   } catch (e: any) {
     rows.value  = []
     total.value = 0

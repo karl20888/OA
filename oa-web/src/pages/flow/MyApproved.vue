@@ -39,7 +39,7 @@
       class="oa-card list"
     >
       <el-table
-        :data="filteredRows"
+        :data="rows"
         stripe
         empty-text="暂无已审批的流程"
       >
@@ -115,15 +115,34 @@
           </template>
         </el-table-column>
       </el-table>
+
+      <div class="pagination">
+        <el-pagination
+          v-model:current-page="page.current"
+          v-model:page-size="page.size"
+          background
+          layout="total, sizes, prev, pager, next, jumper"
+          :total="total"
+          :page-sizes="[10, 20, 50, 100]"
+          @current-change="load"
+          @size-change="load"
+        />
+      </div>
     </div>
+
+    <ApprovalDrawer
+      v-model:visible="drawerVisible"
+      :instance-id="drawerInstanceId"
+      mode="view"
+    />
   </div>
 </template>
 
 <script setup lang="ts">
-import { computed, ref, onActivated } from 'vue'
-import { useRouter } from 'vue-router'
+import { reactive, ref, onActivated } from 'vue'
 import { Refresh } from '@element-plus/icons-vue'
 import http from '@/api/client'
+import ApprovalDrawer from '@/components/flow/ApprovalDrawer.vue'
 
 interface ApprovedInstance {
   id: string
@@ -135,32 +154,45 @@ interface ApprovedInstance {
   endTime?: string
 }
 
-const router    = useRouter()
-const loading   = ref(false)
-const allRows   = ref<ApprovedInstance[]>([])
+const loading    = ref(false)
+const rows       = ref<ApprovedInstance[]>([])
+const total      = ref(0)
 const processKey = ref<string>('')
+const processKeys = ref<string[]>([])
+const page = reactive({ current: 1, size: 20 })
+
+const drawerVisible    = ref(false)
+const drawerInstanceId = ref<string>('')
 
 async function load() {
   loading.value = true
   try {
-    const r = await http.get<any, { items: ApprovedInstance[]; total: number }>('/flow/my-approved')
-    allRows.value = r.items || []
+    const r = await http.get<any, { items: ApprovedInstance[]; total: number }>('/flow/my-approved', {
+      params: {
+        processKey: processKey.value || undefined,
+        page: page.current,
+        pageSize: page.size,
+      },
+    })
+    rows.value  = r.items || []
+    total.value = r.total ?? rows.value.length
+    // 仅在首屏（无过滤、第 1 页）时刷新过滤下拉候选
+    if (!processKey.value && page.current === 1) {
+      const s = new Set(rows.value.map(x => x.processKey).filter(Boolean))
+      const merged = new Set([...processKeys.value, ...s])
+      processKeys.value = Array.from(merged).sort()
+    }
   } finally { loading.value = false }
 }
 
-const processKeys = computed(() => {
-  const s = new Set(allRows.value.map(r => r.processKey).filter(Boolean))
-  return Array.from(s).sort()
-})
-
-const filteredRows = computed(() =>
-  processKey.value ? allRows.value.filter(r => r.processKey === processKey.value) : allRows.value
-)
-
-function filter() { /* computed 已联动 */ }
+function filter() {
+  page.current = 1
+  load()
+}
 
 function goDetail(row: ApprovedInstance) {
-  router.push(`/flow/instances/${encodeURIComponent(row.id)}`)
+  drawerInstanceId.value = row.id
+  drawerVisible.value = true
 }
 
 function fmtTime(t?: string): string {
