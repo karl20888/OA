@@ -576,7 +576,6 @@ function goNotifications() {
   font-size: $fs-xs;
   color: $text-tertiary;
 }
-.kpi-period { color: $text-tertiary; margin-left: $sp-2; }
 
 // 主网格
 .main-grid {

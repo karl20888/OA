@@ -14,8 +14,8 @@
       class="alert-list"
     >
       <li
-        v-for="(a, i) in alerts"
-        :key="i"
+        v-for="a in alerts"
+        :key="a.to"
         @click="go(a.to)"
       >
         <span
@@ -59,7 +59,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, markRaw, onMounted } from 'vue'
+import { ref, markRaw, onMounted, onActivated } from 'vue'
 import { useRouter } from 'vue-router'
 import {
   ArrowRight, Box, Van, Tickets, CopyDocument,
@@ -177,7 +177,8 @@ async function load() {
 }
 
 onMounted(load)
-defineExpose({ reload: load })
+// keep-alive 缓存下每次返回工作台都刷新，避免显示过期提醒（与 Workbench 的 onActivated 一致）
+onActivated(load)
 </script>
 
 <style scoped lang="scss">
