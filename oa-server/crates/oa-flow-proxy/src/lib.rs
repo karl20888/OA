@@ -207,7 +207,10 @@ async fn ensure_instance_readable(
         return Ok(());
     }
 
-    // ③ 发起人：拉实例详情看 startUserId
+    // ③ 发起人：拉实例详情看 startUserId 或流程变量 applicantId。
+    //    全仓撤回/终止/查询一律以 variables.applicantId 为申请人口径；startUserId 仅在
+    //    带用户 JWT 发起时由 Flowable 隐式捕获，系统态(X-Internal-Token)发起会为空，
+    //    故两者并查、以 applicantId 变量兜底，避免误拒真实申请人。
     let detail = st
         .client
         .get_json(
@@ -219,7 +222,14 @@ async fn ensure_instance_readable(
         .get("startUserId")
         .and_then(|v| v.as_str())
         .and_then(|s| s.parse::<i64>().ok());
-    if start_user == Some(me) {
+    let applicant_var = detail
+        .get("variables")
+        .and_then(|v| v.get("applicantId"))
+        .and_then(|v| {
+            v.as_i64()
+                .or_else(|| v.as_str().and_then(|s| s.parse::<i64>().ok()))
+        });
+    if start_user == Some(me) || applicant_var == Some(me) {
         return Ok(());
     }
 
