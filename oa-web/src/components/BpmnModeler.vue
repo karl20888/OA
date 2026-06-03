@@ -8,18 +8,6 @@
         >
           空白模板
         </el-button>
-        <el-button
-          :icon="Upload"
-          @click="fileInput?.click()"
-        >
-          导入 XML
-        </el-button>
-        <el-button
-          :icon="Download"
-          @click="downloadXml"
-        >
-          导出 XML
-        </el-button>
       </el-button-group>
       <el-button-group style="margin-left:8px">
         <el-button
@@ -55,6 +43,27 @@
           适配
         </el-button>
       </el-button-group>
+      <el-dropdown
+        style="margin-left:8px"
+        trigger="click"
+        @command="onMoreCmd"
+      >
+        <el-button :icon="MoreFilled">
+          更多<el-icon class="el-icon--right">
+            <ArrowDown />
+          </el-icon>
+        </el-button>
+        <template #dropdown>
+          <el-dropdown-menu>
+            <el-dropdown-item command="import">
+              <el-icon><Upload /></el-icon> 导入 BPMN 文件
+            </el-dropdown-item>
+            <el-dropdown-item command="export">
+              <el-icon><Download /></el-icon> 导出 BPMN 文件
+            </el-dropdown-item>
+          </el-dropdown-menu>
+        </template>
+      </el-dropdown>
       <input
         ref="fileInput"
         type="file"
@@ -82,7 +91,7 @@
         >
           <el-form-item label="类型">
             <el-input
-              :model-value="selected.type"
+              :model-value="bpmnTypeLabel(selected.type)"
               disabled
             />
           </el-form-item>
@@ -229,11 +238,14 @@ import { ElMessage, ElMessageBox } from 'element-plus'
 import http from '@/api/client'
 import {
   Document, Upload, Download, Back, Right,
-  ZoomIn, ZoomOut, FullScreen,
+  ZoomIn, ZoomOut, FullScreen, MoreFilled, ArrowDown,
 } from '@element-plus/icons-vue'
+import type { FormField } from '@/components/DynamicForm.vue'
 
 const props = defineProps<{
   initialXml?: string
+  /** 绑定表单的字段列表（驱动条件字段下拉 / 只读字段下拉）；空数组=手填。 */
+  formFields?: FormField[]
 }>()
 
 defineExpose({ getXml, setXml })
@@ -254,6 +266,27 @@ const readonlyFieldsCsv     = ref('')
 const previewing            = ref(false)
 
 const isUserTask = computed(() => selected.value?.type === 'bpmn:UserTask')
+
+const BPMN_TYPE_LABELS: Record<string, string> = {
+  'bpmn:StartEvent': '开始',
+  'bpmn:EndEvent': '结束',
+  'bpmn:UserTask': '审批节点',
+  'bpmn:ServiceTask': '系统任务',
+  'bpmn:ScriptTask': '脚本任务',
+  'bpmn:ExclusiveGateway': '分支网关',
+  'bpmn:ParallelGateway': '并行网关',
+  'bpmn:InclusiveGateway': '包容网关',
+  'bpmn:SequenceFlow': '流转线',
+  'bpmn:Process': '流程',
+  'bpmn:SubProcess': '子流程',
+  'bpmn:IntermediateCatchEvent': '中间事件',
+  'bpmn:BoundaryEvent': '边界事件',
+}
+function bpmnTypeLabel(t: string | undefined): string {
+  return (t && BPMN_TYPE_LABELS[t]) || t || '—'
+}
+const isGateway = computed(() => selected.value?.type === 'bpmn:ExclusiveGateway')
+const isSequenceFlow = computed(() => selected.value?.type === 'bpmn:SequenceFlow')
 
 const BLANK_TEMPLATE = `<?xml version="1.0" encoding="UTF-8"?>
 <definitions xmlns="http://www.omg.org/spec/BPMN/20100524/MODEL"
@@ -458,7 +491,17 @@ function zoomIn()  { modeler?.get('zoomScroll').stepZoom(1) }
 function zoomOut() { modeler?.get('zoomScroll').stepZoom(-1) }
 function zoomFit() { modeler?.get('canvas').zoom('fit-viewport', 'auto') }
 
-async function loadTemplate() { await setXml(BLANK_TEMPLATE) }
+function onMoreCmd(cmd: string) {
+  if (cmd === 'import') fileInput.value?.click()
+  else if (cmd === 'export') downloadXml()
+}
+
+async function loadTemplate() {
+  try {
+    await ElMessageBox.confirm('将清空当前画布并载入空白模板，未保存内容会丢失。继续？', '新建空白流程', { type: 'warning' })
+  } catch { return }
+  await setXml(BLANK_TEMPLATE)
+}
 
 async function downloadXml() {
   const xml = await getXml()
