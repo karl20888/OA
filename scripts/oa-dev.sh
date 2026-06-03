@@ -564,6 +564,19 @@ smoke() {
     "http://127.0.0.1:$RUST_PORT/api/v1/org/depts/1051/move" > /dev/null
   _pass "部门已还原（1051 → 105）"
 
+  # ─── 9.6.1 批量用户姓名（spec C2 / H-2：去 username 字段）───
+  echo ""
+  echo "── 9.6.1 GET /org/users/names：批量姓名（不含 username）──"
+  NAMES=$(curl -fsS "${AUTH_H[@]}" "http://127.0.0.1:$RUST_PORT/api/v1/org/users/names?ids=1,3,4")
+  NAMES_N=$(echo "$NAMES" | python3 -c 'import sys,json;d=json.load(sys.stdin)["data"];print(len(d) if isinstance(d,list) else -1)' 2>/dev/null)
+  if [[ "$NAMES_N" -ge 3 ]]; then _pass "/org/users/names 返回数组（$NAMES_N 条）"; else _fail "/org/users/names 非数组或不足：$NAMES"; fi
+  _contains "$NAMES" '"nickname"' "/org/users/names 含 nickname 字段"
+  if echo "$NAMES" | grep -q '"username"'; then
+    _fail "H-2：/org/users/names 不应再返回 username 字段"
+  else
+    _pass "H-2：/org/users/names 已去掉 username 字段"
+  fi
+
   # ─── 9.7 W4 流程引擎 MVP ───
   echo ""
   echo "── 9.7 W4：流程引擎 MVP（定义 / 发起 / 待办 / 同意）──"
@@ -620,6 +633,43 @@ smoke() {
     DETAIL=$(curl -fsS "${AUTH_H[@]}" "http://127.0.0.1:$RUST_PORT/api/v1/flow/instances/$INST_ID")
     _contains "$DETAIL" '"businessKey":"'"$BIZ_KEY"'"' "实例详情 businessKey 匹配"
     _contains "$DETAIL" '"processKey":"leave"' "实例详情 processKey=leave"
+  fi
+
+  # ─── 9.7.1 实例评论：/flow/instances/:id/comments（spec#2，admin 发起人短路放行）───
+  if [[ -n "$INST_ID" ]]; then
+    echo ""
+    echo "── 9.7.1 /flow/instances/:id/comments 评论列表 ──"
+    CMTS=$(curl -fsS "${AUTH_H[@]}" "http://127.0.0.1:$RUST_PORT/api/v1/flow/instances/$INST_ID/comments")
+    CMT_OK=$(echo "$CMTS" | python3 -c 'import sys,json;d=json.load(sys.stdin)["data"];print(1 if isinstance(d,list) else 0)' 2>/dev/null)
+    if [[ "$CMT_OK" == "1" ]]; then _pass "/instances/<id>/comments 返回数组"; else _fail "comments 非数组：$CMTS"; fi
+  fi
+
+  # ─── 9.8.0 读端 IDOR 数据范围：第二用户访问他人实例应被拒（spec#2）───
+  if [[ -n "$INST_ID" ]]; then
+    echo ""
+    echo "── 9.8.0 IDOR：非发起/非参与/非抄送 用户访问他人实例详情应被拒 ──"
+    # zhangsan(id=3) 是 seed 演示用户，密码 Demo@123456，仅 employee，不参与 admin 的 1 天 leave
+    Z_LOGIN=$(curl -fsS -X POST -H 'Content-Type: application/json' \
+      -d '{"username":"zhangsan","password":"Demo@123456"}' \
+      "http://127.0.0.1:$RUST_PORT/api/v1/auth/login")
+    Z_TOK=$(echo "$Z_LOGIN" | python3 -c 'import sys,json;print(json.load(sys.stdin)["data"]["accessToken"])' 2>/dev/null)
+    if [[ -n "$Z_TOK" && ${#Z_TOK} -gt 80 ]]; then
+      _pass "第二用户 zhangsan 登录成功（用于 IDOR 测试）"
+      # 详情：zhangsan 访问 admin 的实例 → Forbidden(403)
+      IDOR_CODE=$(curl -s -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $Z_TOK" \
+        "http://127.0.0.1:$RUST_PORT/api/v1/flow/instances/$INST_ID")
+      _eq "$IDOR_CODE" "403" "IDOR：zhangsan 访问 admin 实例详情被拒（403）"
+      # history 同样受 IDOR 拦截
+      IDOR_HIST=$(curl -s -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $Z_TOK" \
+        "http://127.0.0.1:$RUST_PORT/api/v1/flow/instances/$INST_ID/history")
+      _eq "$IDOR_HIST" "403" "IDOR：zhangsan 访问 admin 实例 history 被拒（403）"
+      # 反证：admin（hasPerm('*') 短路 / 发起人）访问同实例应放行（非 403）
+      ADMIN_CODE=$(curl -s -o /dev/null -w '%{http_code}' "${AUTH_H[@]}" \
+        "http://127.0.0.1:$RUST_PORT/api/v1/flow/instances/$INST_ID")
+      if [[ "$ADMIN_CODE" != "403" ]]; then _pass "IDOR 反证：admin 访问同实例放行（HTTP $ADMIN_CODE，非 403）"; else _fail "admin 被误拦截（403）"; fi
+    else
+      _fail "第二用户 zhangsan 登录失败，无法做 IDOR 断言：$Z_LOGIN"
+    fi
   fi
 
   # ─── 9.8 W4 后段：委托 / 加签 / 退回 / Outbox / 详情 ───
@@ -726,6 +776,16 @@ smoke() {
   else _fail "Outbox 暂未收到事件"; fi
   _contains "$OUTBOX" '"flow.started"' "Outbox 含 flow.started 事件"
 
+  # ─── 9.8.1 节点办结抄送：抄送列表 + 未读数（spec#1/#2）───
+  echo ""
+  echo "── 9.8.1 /flow/cc 抄送列表 + /flow/cc/unread-count 未读数 ──"
+  CC_LIST=$(curl -fsS "${AUTH_H[@]}" "http://127.0.0.1:$RUST_PORT/api/v1/flow/cc")
+  CC_OK=$(echo "$CC_LIST" | python3 -c 'import sys,json;d=json.load(sys.stdin)["data"];print(1 if isinstance(d,list) else 0)' 2>/dev/null)
+  if [[ "$CC_OK" == "1" ]]; then _pass "/flow/cc 返回数组（空数组亦 OK）"; else _fail "/flow/cc 非数组：$CC_LIST"; fi
+  CC_UNREAD=$(curl -fsS "${AUTH_H[@]}" "http://127.0.0.1:$RUST_PORT/api/v1/flow/cc/unread-count")
+  CC_CNT=$(echo "$CC_UNREAD" | python3 -c 'import sys,json;print(json.load(sys.stdin)["data"]["count"])' 2>/dev/null)
+  if [[ "$CC_CNT" =~ ^[0-9]+$ ]]; then _pass "/flow/cc/unread-count 返回 count=$CC_CNT"; else _fail "/flow/cc/unread-count 缺 count：$CC_UNREAD"; fi
+
   # ─── 9.9 W5：草稿 + 表单 schema + 多预置 BPMN ───
   echo ""
   echo "── 9.9 W5：草稿 / 表单 schema / 多预置 BPMN ──"
@@ -761,6 +821,18 @@ smoke() {
   PUB=$(curl -fsS -X POST "${AUTH_H[@]}" -H 'Content-Type: application/json' -d '{}' \
     "http://127.0.0.1:$RUST_PORT/api/v1/flow/drafts/$DRAFT_ID/publish")
   _contains "$PUB" '"processKey":"smoke-draft"' "草稿发布到 Flowable 成功"
+
+  # 带 wizardModel 的草稿：create → get 回吐（spec#1 向导模型持久化）
+  WIZ_JSON='{"nodes":[{"id":"n1","type":"approval"}],"version":1}'
+  CREATE_W=$(curl -fsS -X POST "${AUTH_H[@]}" -H 'Content-Type: application/json' \
+    -d "{\"processKey\":\"smoke-wiz\",\"name\":\"smoke 向导草稿\",\"bpmnXml\":$(python3 -c "import json,sys;print(json.dumps(sys.argv[1]))" "$DRAFT_XML"),\"wizardModel\":$(python3 -c "import json,sys;print(json.dumps(sys.argv[1]))" "$WIZ_JSON")}" \
+    "http://127.0.0.1:$RUST_PORT/api/v1/flow/drafts")
+  WIZ_ID=$(echo "$CREATE_W" | python3 -c 'import sys,json;print(json.load(sys.stdin)["data"])' 2>/dev/null)
+  if [[ -n "$WIZ_ID" && "$WIZ_ID" =~ ^[0-9]+$ ]]; then _pass "创建带 wizardModel 的草稿 OK (id=$WIZ_ID)"; else _fail "创建向导草稿失败：$CREATE_W"; fi
+  GET_W=$(curl -fsS "${AUTH_H[@]}" "http://127.0.0.1:$RUST_PORT/api/v1/flow/drafts/$WIZ_ID")
+  _contains "$GET_W" '"wizardModel"' "草稿详情含 wizardModel 字段"
+  _contains "$GET_W" 'approval' "wizardModel 内容原样回吐（含 type=approval）"
+  curl -fsS -X DELETE "${AUTH_H[@]}" "http://127.0.0.1:$RUST_PORT/api/v1/flow/drafts/$WIZ_ID" > /dev/null
 
   # 删除草稿
   DEL_D=$(curl -fsS -X DELETE "${AUTH_H[@]}" "http://127.0.0.1:$RUST_PORT/api/v1/flow/drafts/$DRAFT_ID")
@@ -1288,7 +1360,7 @@ except Exception: print('no')
   _contains "$(cat $ROOT/docs/管理员手册.md)" "fieldPerm"        "管理员手册含 fieldPerm"
   _contains "$(cat $ROOT/docs/FAQ.md)" "字段 \[days\]"             "FAQ 含字段权限问答"
   _contains "$(cat $ROOT/docs/验收报告.md)" "v1.0.0"             "验收报告标 v1.0.0"
-  _contains "$(cat $ROOT/README.md)" "359/0"                    "README 已更新到 359/0"
+  _contains "$(cat $ROOT/README.md)" "372/0"                    "README 已更新到 372/0"
 
   # ─── 10. 操作审计自动留痕 ───
   echo ""
