@@ -251,11 +251,15 @@ async fn start_instance(
         body = json!({});
     }
     // 抄送名单（C3）：从请求体取出后移除，不转发给 Java（Flowable 不认）。
-    let cc_user_ids: Vec<i64> = body
+    let mut cc_user_ids: Vec<i64> = body
         .get("ccUserIds")
         .and_then(|v| v.as_array())
         .map(|arr| arr.iter().filter_map(|x| x.as_i64()).collect())
         .unwrap_or_default();
+    // 去重 + 限量：抄送名单来自前端,封顶 50 条防资源放大(逐条 INSERT)。
+    cc_user_ids.sort_unstable();
+    cc_user_ids.dedup();
+    cc_user_ids.truncate(50);
     let process_key_for_cc = body
         .get("processKey")
         .and_then(|v| v.as_str())
