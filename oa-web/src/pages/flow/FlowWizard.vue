@@ -104,6 +104,7 @@
       <WizardChain
         :nodes="model.nodes"
         :field-label-map="fieldLabelMap"
+        :role-name-map="roleNameMap"
         @add="onAdd"
         @edit="onEdit"
         @remove="onRemove"
@@ -125,6 +126,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { Back, Document, Promotion, MagicStick } from '@element-plus/icons-vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { draftApi, formSchemaApi } from '@/api/flow'
+import { orgApi } from '@/api/org'
 import { useBpmnGenerator } from '@/composables/useBpmnGenerator'
 import type { FlowWizardModel, WizardNode } from '@/types/flowWizard'
 import type { FormField, FormSchemaObj } from '@/components/DynamicForm.vue'
@@ -175,6 +177,19 @@ async function loadFormKeys() {
     formKeyOptions.value = Array.from(new Set((list || []).map(s => s.formKey)))
   } catch {
     formKeyOptions.value = []
+  }
+}
+
+// 角色名映射：链上节点卡把 role code 显示为角色名（避免露出原始 code）。
+const roleNameMap = ref<Record<string, string>>({})
+async function loadRoleNames() {
+  try {
+    const opts = await orgApi.roleOptions()
+    const m: Record<string, string> = {}
+    for (const o of opts) m[o.value] = o.label
+    roleNameMap.value = m
+  } catch {
+    /* 拦截器已提示 */
   }
 }
 
@@ -302,6 +317,7 @@ async function goAdvanced() {
 
 onMounted(async () => {
   await loadFormKeys()
+  loadRoleNames()
   const id = route.params.id
   if (id && id !== 'new') {
     loading.value = true
