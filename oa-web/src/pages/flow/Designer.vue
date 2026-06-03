@@ -9,7 +9,7 @@
           流程设计器
         </h2>
         <p class="page-subtitle">
-          可视化编辑 BPMN 2.0 + 保存为草稿 + 一键发布到 Flowable
+          高级模式：自由编排审批流程图，可保存草稿或发布启用
         </p>
       </div>
       <div class="hd-actions">
@@ -35,7 +35,7 @@
           :disabled="!draftId"
           @click="publish"
         >
-          发布到 Flowable
+          发布/启用流程
         </el-button>
       </div>
     </header>
@@ -45,26 +45,59 @@
         inline
         :model="meta"
       >
-        <el-form-item label="processKey *">
+        <el-form-item label="流程标识(英文)">
           <el-input
             v-model="meta.processKey"
-            placeholder="如 my-flow"
+            placeholder="字母开头，如 my-flow"
             :disabled="!!draftId"
             style="width:200px"
-          />
+          >
+            <template
+              v-if="draftId"
+              #suffix
+            >
+              <el-tooltip content="草稿已建，流程标识不可再改">
+                <el-icon><Lock /></el-icon>
+              </el-tooltip>
+            </template>
+          </el-input>
         </el-form-item>
-        <el-form-item label="名称 *">
+        <el-form-item label="名称">
           <el-input
             v-model="meta.name"
             placeholder="如 我的流程"
             style="width:200px"
           />
         </el-form-item>
+        <el-form-item label="绑定表单(可选)">
+          <el-select
+            v-model="meta.formKey"
+            filterable
+            clearable
+            placeholder="不绑定则条件字段手填"
+            style="width:200px"
+            @change="onFormKeyChange"
+          >
+            <el-option
+              v-for="k in formKeyOptions"
+              :key="k"
+              :label="k"
+              :value="k"
+            />
+          </el-select>
+        </el-form-item>
         <el-form-item label="分类">
-          <el-input
+          <el-select
             v-model="meta.category"
-            style="width:120px"
-          />
+            style="width:140px"
+          >
+            <el-option
+              v-for="c in CATEGORY_OPTIONS"
+              :key="c.value"
+              :label="c.label"
+              :value="c.value"
+            />
+          </el-select>
         </el-form-item>
         <el-form-item label="备注">
           <el-input
@@ -80,6 +113,7 @@
       <BpmnModeler
         ref="modelerRef"
         :initial-xml="initialXml"
+        :form-fields="formFields"
       />
     </div>
   </div>
@@ -88,10 +122,20 @@
 <script setup lang="ts">
 import { ref, reactive, onMounted } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { Document, Promotion, Back } from '@element-plus/icons-vue'
+import { Document, Promotion, Back, Lock } from '@element-plus/icons-vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import BpmnModeler from '@/components/BpmnModeler.vue'
-import { draftApi, flowApi } from '@/api/flow'
+import { draftApi, flowApi, formSchemaApi } from '@/api/flow'
+import type { FormField, FormSchemaObj } from '@/components/DynamicForm.vue'
+
+const CATEGORY_OPTIONS = [
+  { label: '人事', value: 'hr' },
+  { label: '财务', value: 'fin' },
+  { label: '行政', value: 'adm' },
+  { label: '业务', value: 'biz' },
+  { label: '通用', value: 'common' },
+]
+const PROCESS_KEY_RE = /^[a-zA-Z][a-zA-Z0-9_-]*$/
 
 const route  = useRoute()
 const router = useRouter()
@@ -108,7 +152,36 @@ const meta = reactive({
   name:       '',
   category:   'biz',
   remark:     '',
+  formKey:    '',
 })
+
+const formKeyOptions = ref<string[]>([])
+const formFields = ref<FormField[]>([])
+
+async function loadFormKeys() {
+  try {
+    const list = await formSchemaApi.list()
+    formKeyOptions.value = Array.from(new Set((list || []).map(s => s.formKey)))
+  } catch {
+    formKeyOptions.value = []
+  }
+}
+
+async function loadFormFields(formKey: string) {
+  formFields.value = []
+  if (!formKey) return
+  try {
+    const row = await formSchemaApi.active(formKey, { silent: true })
+    const schema = JSON.parse(row.schemaJson) as FormSchemaObj
+    formFields.value = schema.fields || []
+  } catch {
+    formFields.value = []
+  }
+}
+
+function onFormKeyChange(k: string) {
+  loadFormFields(k)
+}
 
 async function loadDraft(id: number) {
   loading.value = true
@@ -140,7 +213,10 @@ async function loadDeployed(key: string) {
 
 async function saveDraft() {
   if (!meta.processKey || !meta.name) {
-    ElMessage.error('processKey 与名称必填'); return
+    ElMessage.error('流程标识与名称必填'); return
+  }
+  if (!draftId.value && !PROCESS_KEY_RE.test(meta.processKey)) {
+    ElMessage.error('流程标识须字母开头，仅含字母/数字/下划线/连字符（不能有中文或空格）'); return
   }
   saving.value = true
   try {
@@ -167,7 +243,7 @@ async function publish() {
   if (!draftId.value) { ElMessage.warning('请先保存草稿'); return }
   try {
     await ElMessageBox.confirm(
-      `把 [${meta.processKey}] 部署到 Flowable，将生成新版本。继续？`, '发布', { type: 'warning' },
+      `将发布并启用流程 [${meta.name || meta.processKey}]，会生成新版本并对发起人开放。继续？`, '发布/启用流程', { type: 'warning' },
     )
     publishing.value = true
     const r = await draftApi.publish(draftId.value)
@@ -178,6 +254,7 @@ async function publish() {
 }
 
 onMounted(async () => {
+  await loadFormKeys()
   const id  = route.params.id
   const key = route.query.key as string | undefined
   if (id && id !== 'new') {
@@ -185,6 +262,7 @@ onMounted(async () => {
   } else if (key) {
     await loadDeployed(key)
   }
+  if (meta.formKey) await loadFormFields(meta.formKey)
 })
 </script>
 
