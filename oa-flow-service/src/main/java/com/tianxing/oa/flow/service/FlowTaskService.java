@@ -4,6 +4,7 @@ import com.tianxing.oa.flow.dto.CompleteTaskRequest;
 import com.tianxing.oa.flow.dto.PageResp;
 import com.tianxing.oa.flow.dto.TaskQuery;
 import com.tianxing.oa.flow.exception.AccessDeniedException;
+import com.tianxing.oa.flow.extension.CcResolver;
 import com.tianxing.oa.flow.extension.FieldPermResolver;
 import com.tianxing.oa.flow.integration.FlowEventPublisher;
 import org.flowable.bpmn.model.BpmnModel;
@@ -32,6 +33,7 @@ public class FlowTaskService {
     private final RepositoryService repositoryService;
     private final FlowEventPublisher events;
     private final FieldPermResolver fieldPerm;
+    private final CcResolver ccResolver;
     private final ProcessDefinitionCache pdCache;
 
     public FlowTaskService(TaskService taskService,
@@ -40,6 +42,7 @@ public class FlowTaskService {
                            RepositoryService repositoryService,
                            FlowEventPublisher events,
                            FieldPermResolver fieldPerm,
+                           CcResolver ccResolver,
                            ProcessDefinitionCache pdCache) {
         this.taskService       = taskService;
         this.runtimeService    = runtimeService;
@@ -47,6 +50,7 @@ public class FlowTaskService {
         this.repositoryService = repositoryService;
         this.events            = events;
         this.fieldPerm         = fieldPerm;
+        this.ccResolver        = ccResolver;
         this.pdCache           = pdCache;
     }
 
@@ -165,6 +169,15 @@ public class FlowTaskService {
         vars.put("lastOutcome",  outcome);
         vars.put("lastApprover", acting);
 
+        // 节点办结抄送(方案A)：在 complete 前读该 userTask 的 oa:cc 扩展，解析为被抄送人 userIds。
+        // complete 后 task 已结束，故元信息提前捕获（task 对象字段此刻仍可读）。
+        List<Long> ccUserIds = ccResolver.resolveCc(
+                task.getProcessDefinitionId(), task.getTaskDefinitionKey());
+        // 流程名(作抄送 title)：用进程内缓存按 processDefinitionId 取；缺则留空由 Rust 端回退。
+        ProcessDefinitionCache.Meta ccPd = pdCache.get(task.getProcessDefinitionId());
+        String ccProcessKey  = ccPd != null ? ccPd.getKey()  : null;
+        String ccProcessName = ccPd != null ? ccPd.getName() : null;
+
         taskService.complete(taskId, vars);
 
         Map<String, Object> payload = new LinkedHashMap<>();
@@ -173,6 +186,12 @@ public class FlowTaskService {
         payload.put("nodeKey",           task.getTaskDefinitionKey());
         payload.put("outcome",           outcome);
         payload.put("assignee",          acting);
+        // 方案A 抄送：并入节点 oa:cc 解析结果，供 Rust outbox 写 flow_cc。
+        payload.put("instanceId",        task.getProcessInstanceId());  // 与 processInstanceId 同值，兼容 Rust 取值
+        payload.put("processKey",        ccProcessKey);
+        payload.put("processName",       ccProcessName);
+        payload.put("operatorId",        acting);                       // 操作人 id（字符串，与 assignee 同源），作 from_user_id
+        payload.put("cc",                ccUserIds);                    // 被抄送人 userId 列表（可空）
         events.publish("flow.task.completed", payload);
 
         // 若流程已结束，发 flow.approved/rejected
