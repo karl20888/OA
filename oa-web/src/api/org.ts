@@ -143,6 +143,14 @@ export interface MeDTO {
   dataScope: number          // 1本人 2本部门 3含下级 4本公司 5全部 9自定义
 }
 
+// 用户姓名批量（契约 C2）
+export interface UserName {
+  id: number
+  username: string
+  nickname?: string | null
+  realName?: string | null
+}
+
 export const permTypeText: Record<number, string> = {
   1: '菜单',
   2: '按钮',
@@ -194,6 +202,11 @@ export const orgApi = {
   roleUsers(id: string)                              { return http.get<any, RoleUserDTO[]>(`/org/roles/${id}/users`) },
   grantRole(id: string, permCodes: string[])         { return http.put<any, { ok: boolean }>(`/org/roles/${id}/perms`, { permCodes }) },
   mePerms()                                          { return http.get<any, MeDTO>('/org/me/perms') },
+
+  // 用户姓名批量（契约 C2，给流程/抄送显示人名用）
+  userNames(ids: (number | string)[]) {
+    return http.get<any, UserName[]>('/org/users/names', { params: { ids: ids.join(',') } })
+  },
 
   // ── 权限审计（item6）──
   permLogs(q: { targetType?: string; targetId?: string; onlyAlert?: boolean } = {}) {

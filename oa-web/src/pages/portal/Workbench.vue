@@ -23,8 +23,9 @@
       <div
         v-for="k in kpis"
         :key="k.label"
-        class="kpi oa-card"
+        class="kpi oa-card kpi-clickable"
         :style="{ '--accent': k.color }"
+        @click="goKpi(k.to)"
       >
         <div class="kpi-icon">
           <el-icon :size="22">
@@ -38,12 +39,11 @@
           <div class="kpi-value">
             {{ k.value }}<span class="kpi-unit">{{ k.unit }}</span>
           </div>
-          <div class="kpi-delta up">
+          <div class="kpi-delta">
+            查看详情
             <el-icon :size="12">
-              <CaretTop />
+              <ArrowRight />
             </el-icon>
-            实时
-            <span class="kpi-period">/ {{ today }}</span>
           </div>
         </div>
       </div>
@@ -127,43 +127,8 @@
           </div>
         </div>
 
-        <!-- 快捷应用 -->
-        <div class="oa-card">
-          <div class="oa-card-header">
-            <div class="title">
-              快捷应用
-            </div>
-            <a
-              class="more"
-              @click="customDialog = true"
-            >自定义</a>
-          </div>
-          <div class="quick-apps">
-            <div
-              v-for="a in visibleApps"
-              :key="a.label"
-              class="qa"
-              :style="{ '--c1': a.c1, '--c2': a.c2 }"
-              @click="goApply()"
-            >
-              <el-icon
-                :size="20"
-                class="qa-icon"
-              >
-                <component :is="a.icon" />
-              </el-icon>
-              <div class="qa-label">
-                {{ a.label }}
-              </div>
-            </div>
-            <div
-              v-if="!visibleApps.length"
-              class="qa-empty"
-            >
-              点击右上角"自定义"添加快捷入口
-            </div>
-          </div>
-        </div>
+        <!-- 重要提醒（替换原快捷应用卡） -->
+        <ImportantAlerts />
       </div>
     </section>
 
@@ -302,37 +267,6 @@
         </el-table-column>
       </el-table>
     </section>
-
-    <!-- 快捷应用自定义弹窗 -->
-    <el-dialog
-      v-model="customDialog"
-      title="自定义快捷应用"
-      width="420px"
-    >
-      <p class="custom-tip">
-        勾选要在工作台显示的快捷入口：
-      </p>
-      <el-checkbox-group v-model="selectedApps">
-        <el-checkbox
-          v-for="a in quickApps"
-          :key="a.flowKey"
-          :value="a.flowKey"
-        >
-          {{ a.label }}
-        </el-checkbox>
-      </el-checkbox-group>
-      <template #footer>
-        <el-button @click="customDialog = false">
-          取消
-        </el-button>
-        <el-button
-          type="primary"
-          @click="saveCustom"
-        >
-          保存
-        </el-button>
-      </template>
-    </el-dialog>
   </div>
 </template>
 
@@ -349,14 +283,14 @@ import {
 import VChart from 'vue-echarts'
 import dayjs from 'dayjs'
 import {
-  Calendar, CaretTop, CaretBottom,
+  Calendar, ArrowRight,
   Tickets, Money, Stopwatch, TrendCharts,
-  Clock, Wallet, Stamp, Van, Suitcase, OfficeBuilding,
 } from '@element-plus/icons-vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { useAuthStore } from '@/stores/auth'
 import { flowApi, type FlowTask } from '@/api/flow'
 import { notificationApi, type Notification } from '@/api/notification'
+import ImportantAlerts from '@/components/workbench/ImportantAlerts.vue'
 
 use([CanvasRenderer, LineChart, BarChart, GridComponent, TooltipComponent, LegendComponent, TitleComponent])
 
@@ -380,10 +314,10 @@ const kpiValues = reactive({
 })
 
 const kpis = computed(() => [
-  { label: '我的待办',   value: kpiValues.todo,        unit: ' 条', icon: markRaw(Tickets),    color: '#3b82f6' },
-  { label: '我发起的',   value: kpiValues.started,     unit: ' 笔', icon: markRaw(TrendCharts), color: '#10b981' },
-  { label: '我已审批',   value: kpiValues.approved,    unit: ' 笔', icon: markRaw(Money),      color: '#06b6d4' },
-  { label: '已部署流程', value: kpiValues.definitions, unit: ' 个', icon: markRaw(Stopwatch),  color: '#a855f7' },
+  { label: '我的待办',   value: kpiValues.todo,        unit: ' 条', icon: markRaw(Tickets),    color: '#3b82f6', to: '/flow/todo' },
+  { label: '我发起的',   value: kpiValues.started,     unit: ' 笔', icon: markRaw(TrendCharts), color: '#10b981', to: '/flow/started' },
+  { label: '我已审批',   value: kpiValues.approved,    unit: ' 笔', icon: markRaw(Money),      color: '#06b6d4', to: '/flow/my-approved' },
+  { label: '已部署流程', value: kpiValues.definitions, unit: ' 个', icon: markRaw(Stopwatch),  color: '#a855f7', to: '/flow/definitions' },
 ])
 
 async function loadDashboard() {
@@ -549,36 +483,6 @@ const chartOption = computed(() => ({
   ],
 }))
 
-const quickApps = [
-  { label: '请假',     icon: markRaw(Clock),    flowKey: 'leave',           c1: '#6366f1', c2: '#3b82f6' },
-  { label: '报销',     icon: markRaw(Wallet),   flowKey: 'expense',         c1: '#10b981', c2: '#059669' },
-  { label: '用印',     icon: markRaw(Stamp),    flowKey: 'seal-apply',      c1: '#f59e0b', c2: '#d97706' },
-  { label: '用车',     icon: markRaw(Van),      flowKey: 'vehicle-apply',   c1: '#ef4444', c2: '#dc2626' },
-  { label: '出差',     icon: markRaw(Suitcase), flowKey: 'business-trip',   c1: '#8b5cf6', c2: '#7c3aed' },
-  { label: '合同审批', icon: markRaw(OfficeBuilding), flowKey: 'contract-approve', c1: '#06b6d4', c2: '#0891b2' },
-]
-
-// ── 快捷应用自定义（localStorage 持久化，默认全选）──
-const customDialog = ref(false)
-const QUICK_KEY = 'oa.workbench.quickapps'
-function loadSelectedApps(): string[] {
-  try {
-    const raw = localStorage.getItem(QUICK_KEY)
-    if (raw) {
-      const arr = JSON.parse(raw)
-      if (Array.isArray(arr)) return arr
-    }
-  } catch { /* ignore */ }
-  return quickApps.map(a => a.flowKey)
-}
-const selectedApps = ref<string[]>(loadSelectedApps())
-const visibleApps = computed(() => quickApps.filter(a => selectedApps.value.includes(a.flowKey)))
-function saveCustom() {
-  localStorage.setItem(QUICK_KEY, JSON.stringify(selectedApps.value))
-  customDialog.value = false
-  ElMessage.success('已保存')
-}
-
 const todoTab = ref<'all' | 'today' | 'week' | 'overdue'>('all')
 const filteredTodos = computed(() => {
   const list = todos.value
@@ -591,11 +495,11 @@ const filteredTodos = computed(() => {
   return list
 })
 
-function goApply() {
-  router.push('/flow/apply')
-}
 function goDetail() {
   router.push('/flow/todo')
+}
+function goKpi(to?: string) {
+  if (to) router.push(to)
 }
 function goNotifications() {
   router.push('/notifications')
@@ -646,6 +550,11 @@ function goNotifications() {
     border-radius: $radius-md 0 0 $radius-md;
   }
 }
+.kpi-clickable {
+  cursor: pointer;
+  transition: transform $dur-base $ease, box-shadow $dur-base $ease;
+  &:hover { transform: translateY(-2px); box-shadow: $shadow-md; }
+}
 .kpi-icon {
   width: 44px; height: 44px;
   border-radius: $radius-md;
@@ -665,8 +574,7 @@ function goNotifications() {
   margin-top: $sp-2;
   display: inline-flex; align-items: center; gap: 2px;
   font-size: $fs-xs;
-  &.up   { color: $color-success; }
-  &.down { color: $color-danger; }
+  color: $text-tertiary;
 }
 .kpi-period { color: $text-tertiary; margin-left: $sp-2; }
 
@@ -700,50 +608,10 @@ function goNotifications() {
 }
 .more { color: var(--brand-primary); font-size: $fs-xs; cursor: pointer; }
 
-// 快捷应用
-.quick-apps {
-  display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: $sp-3;
-  padding: $sp-5;
-}
-.qa {
-  display: flex; flex-direction: column; align-items: center; gap: $sp-2;
-  padding: $sp-4 $sp-2;
-  border-radius: $radius-md;
-  cursor: pointer;
-  transition: all $dur-base $ease;
-  &:hover {
-    background: $bg-hover;
-    transform: translateY(-2px);
-    box-shadow: $shadow-md;
-  }
-}
-.qa-icon {
-  width: 44px; height: 44px;
-  border-radius: $radius-md;
-  display: grid; place-items: center;
-  background: linear-gradient(135deg, var(--c1), var(--c2));
-  color: #fff;
-  box-shadow: 0 4px 10px color-mix(in srgb, var(--c1) 35%, transparent);
-}
-.qa-label { font-size: $fs-xs; color: $text-secondary; }
-.qa-empty {
-  grid-column: 1 / -1;
-  text-align: center;
-  color: $text-tertiary;
-  font-size: $fs-xs;
-  padding: $sp-4 0;
-}
 .notice-empty {
   padding: $sp-6 $sp-5;
   text-align: center;
   color: $text-tertiary;
-  font-size: $fs-sm;
-}
-.custom-tip {
-  margin: 0 0 $sp-3;
-  color: $text-secondary;
   font-size: $fs-sm;
 }
 

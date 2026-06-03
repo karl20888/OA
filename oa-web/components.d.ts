@@ -63,6 +63,7 @@ declare module 'vue' {
     ElTimelineItem: typeof import('element-plus/es')['ElTimelineItem']
     ElTree: typeof import('element-plus/es')['ElTree']
     FileUpload: typeof import('./src/components/FileUpload.vue')['default']
+    ImportantAlerts: typeof import('./src/components/workbench/ImportantAlerts.vue')['default']
     PageStub: typeof import('./src/components/PageStub.vue')['default']
     RouterLink: typeof import('vue-router')['RouterLink']
     RouterView: typeof import('vue-router')['RouterView']

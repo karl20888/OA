@@ -68,6 +68,26 @@ export interface HistoryEntry {
   taskId?: string
 }
 
+// 审批意见（契约 C1，Java 透传）
+export interface FlowComment {
+  taskId?: string
+  type: string
+  userId?: string
+  time: string
+  message: string
+}
+
+// 抄送（契约 C3，Rust 本地业务）
+export interface FlowCc {
+  id: number
+  instanceId: string
+  processKey: string
+  title: string
+  fromUserId?: number | null
+  readAt?: string | null
+  createdAt: string
+}
+
 export interface PageResp<T> {
   total: number
   page: number
@@ -103,6 +123,8 @@ export interface StartInstanceRequest {
   businessKey?: string
   variables?: Record<string, any>
   formData?: Record<string, any>
+  /** 抄送用户 id 列表（契约 C3）；为空则行为不变。 */
+  ccUserIds?: number[]
 }
 
 export interface CompleteTaskRequest {
@@ -136,6 +158,10 @@ export const flowApi = {
   },
   instanceHistory(id: string) {
     return http.get<any, HistoryEntry[]>(`/flow/instances/${encodeURIComponent(id)}/history`)
+  },
+  /** 审批意见（契约 C1，Rust 透传 Java）。 */
+  instanceComments(id: string) {
+    return http.get<any, FlowComment[]>(`/flow/instances/${encodeURIComponent(id)}/comments`)
   },
   searchInstances(q: InstanceQuery) {
     return http.post<any, PageResp<FlowInstance>>('/flow/instances/search', q)
@@ -311,5 +337,22 @@ export const formSchemaApi = {
   },
   remove(id: number) {
     return http.delete<any, boolean>(`/flow/forms/${id}`)
+  },
+}
+
+// ─── 抄送 flow_cc（契约 C3，Rust 本地业务，不进 Flowable）───
+
+export const ccApi = {
+  /** 抄送列表；status=unread 仅未读，all 全部。 */
+  ccList(status: 'unread' | 'all' = 'unread') {
+    return http.get<any, FlowCc[]>('/flow/cc', { params: { status } })
+  },
+  /** 标记某条抄送为已读（仅能标记自己的）。 */
+  ccRead(id: number) {
+    return http.post<any, { ok: boolean }>(`/flow/cc/${id}/read`)
+  },
+  /** 未读抄送数（用于角标）。 */
+  ccUnreadCount(opts?: { silent?: boolean }) {
+    return http.get<any, { count: number }>('/flow/cc/unread-count', opts)
   },
 }
