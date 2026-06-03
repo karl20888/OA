@@ -362,21 +362,6 @@ const dynamicSchema = ref<FormSchemaObj | null>(null)
 const dynamicValue  = ref<Record<string, any>>({})
 const curFormKey    = ref('')
 const previewXml    = ref<string>('')
-// 当前流程定义的 BPMN（用于发起时提取节点级"办结抄送" oa:cc，闭合方案B）。
-const curBpmnXml    = ref<string>('')
-
-// 从定义 BPMN 提取节点级"办结抄送"（P1 方案B：发起时一次性合并抄送）。
-function extractCc(bpmnXml: string): { ccUserIds: number[]; ccRoleCodes: string[] } {
-  const ccUserIds: number[] = []
-  const ccRoleCodes: string[] = []
-  const re = /<oa:cc\s+type="(role|user)"\s+value="([^"]*)"\s*\/>/g
-  let m: RegExpExecArray | null
-  while ((m = re.exec(bpmnXml)) !== null) {
-    if (m[1] === 'user') { const n = Number(m[2]); if (!Number.isNaN(n)) ccUserIds.push(n) }
-    else if (m[2]) ccRoleCodes.push(m[2])
-  }
-  return { ccUserIds, ccRoleCodes }
-}
 const startForm     = reactive({
   days:        1,
   reason:      '',
@@ -396,11 +381,9 @@ async function onStart(flow: any) {
   dynamicValue.value = {}
   curFormKey.value = ''
   previewXml.value = ''
-  curBpmnXml.value = ''
-  // 拉 BPMN XML 给流转预览，并留作发起时提取 oa:cc
+  // 拉 BPMN XML 仅用于流转预览（方案A：抄送已移到节点办结，发起时不再解析 oa:cc）
   flowApi.getDefinition(flow.key, { silent: true }).then(d => {
     previewXml.value = d?.bpmnXml || ''
-    curBpmnXml.value = d?.bpmnXml || ''
   }).catch(() => {})
   // 尝试拉对应 formKey 的 active schema（约定 = processKey 或 processKey_v1）
   for (const candidate of [`${flow.key}_v1`, flow.key]) {
@@ -436,17 +419,10 @@ async function submitStart() {
       try { vars = JSON.parse(startForm.rawVars) }
       catch { ElMessage.error('表单 JSON 不合法'); submitting.value = false; return }
     }
-    // 提取定义里的"办结抄送"（方案B：发起时随实例一次性合并）。
-    let bpmnXml = curBpmnXml.value
-    if (!bpmnXml) {
-      try { bpmnXml = (await flowApi.getDefinition(curFlow.value.key, { silent: true }))?.bpmnXml || '' } catch { bpmnXml = '' }
-    }
-    const { ccUserIds, ccRoleCodes } = extractCc(bpmnXml)
+    // 方案A：抄送在节点办结时由 Java 触发，发起时不再注入 ccUserIds/ccRoleCodes。
     const inst = await flowApi.startInstance({
       processKey:  curFlow.value.key,
       variables:   vars,
-      ...(ccUserIds.length ? { ccUserIds } : {}),
-      ...(ccRoleCodes.length ? { ccRoleCodes } : {}),
     })
     ElMessage.success(`已发起 (实例 ${inst.id?.slice(0, 8) ?? '?'})`)
     dialogVisible.value = false

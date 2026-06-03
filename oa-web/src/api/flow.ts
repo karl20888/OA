@@ -123,9 +123,9 @@ export interface StartInstanceRequest {
   businessKey?: string
   variables?: Record<string, any>
   formData?: Record<string, any>
-  /** 抄送用户 id 列表（契约 C3）；为空则行为不变。 */
+  /** @deprecated 方案A 移除发起时抄送，节点办结时由 Java 写 flow_cc；保留类型仅向后兼容。 */
   ccUserIds?: number[]
-  /** 抄送角色 code 列表（spec#2 P1 方案B）；后端展开为用户写 flow_cc，不转发 Java。 */
+  /** @deprecated 方案A 移除发起时抄送，节点办结时由 Java 写 flow_cc；保留类型仅向后兼容。 */
   ccRoleCodes?: string[]
 }
 
