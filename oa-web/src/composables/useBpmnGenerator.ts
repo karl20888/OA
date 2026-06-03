@@ -20,19 +20,31 @@ function esc(s: unknown): string {
  * 必须在嵌入 `'...'` SpEL 字面量「之前」调用，再交给 esc() 做 XML 转义；
  * 否则自由文本(条件值/角色code)里的 ' 会击穿 SpEL 字面量，致条件恒真/越权(运行期注入)。
  */
-function spelStr(s: unknown): string {
+export function spelStr(s: unknown): string {
   return String(s ?? '').replace(/'/g, "''")
 }
 
 const PROCESS_KEY_RE = /^[a-zA-Z][a-zA-Z0-9_-]*$/
 
 /** op → SpEL 运算符（用 XML 实体，因将嵌入 ${...} 文本节点/属性）。 */
-const OP_MAP: Record<WizardCondition['op'], string> = {
+export const OP_MAP: Record<WizardCondition['op'], string> = {
   gt: '&gt;', ge: '&gt;=', lt: '&lt;', le: '&lt;=', eq: '==', ne: '!=',
+}
+/** 比较符中文 label（高级模式条件下拉用）。 */
+export const OP_LABELS: Record<WizardCondition['op'], string> = {
+  gt: '大于', ge: '不小于', lt: '小于', le: '不大于', eq: '等于', ne: '不等于',
+}
+/** 裸 SpEL 运算符（不转 XML 实体）——写入 moddle FormalExpression.body 时用，moddle 序列化时自行转义。 */
+export const OP_RAW: Record<WizardCondition['op'], string> = {
+  gt: '>', ge: '>=', lt: '<', le: '<=', eq: '==', ne: '!=',
+}
+/** 把裸 SpEL 运算符反查回 op key（反解 conditionExpression 用）。 */
+export const RAW_TO_OP: Record<string, WizardCondition['op']> = {
+  '>': 'gt', '>=': 'ge', '<': 'lt', '<=': 'le', '==': 'eq', '!=': 'ne',
 }
 
 /** 数值不加引号；字符串加单引号（值本身仍走 esc）。 */
-function renderConditionValue(value: string | number): string {
+export function renderConditionValue(value: string | number): string {
   const isNum = typeof value === 'number' || /^-?\d+(\.\d+)?$/.test(String(value).trim())
   return isNum ? String(value).trim() : `'${esc(spelStr(String(value)))}'`
 }
