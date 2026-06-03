@@ -149,10 +149,9 @@ export interface MeDTO {
   dataScope: number          // 1本人 2本部门 3含下级 4本公司 5全部 9自定义
 }
 
-// 用户姓名批量（契约 C2）
+// 用户姓名批量（契约 C2；H-2：脱敏，不再返回 username）
 export interface UserName {
   id: number
-  username: string
   nickname?: string | null
   realName?: string | null
 }
