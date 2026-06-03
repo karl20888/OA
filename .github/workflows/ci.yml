@@ -1,0 +1,197 @@
+name: CI
+
+on:
+  push:
+    branches: [ main, dev ]
+  pull_request:
+    branches: [ main ]
+
+env:
+  CARGO_TERM_COLOR: always
+  SQLX_OFFLINE: "true"
+
+jobs:
+
+  # ─── 1. Rust 主体 ───
+  rust-build:
+    runs-on: ubuntu-22.04
+    defaults: { run: { working-directory: oa-server } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with: { components: clippy, rustfmt }
+      - uses: Swatinem/rust-cache@v2
+        with: { workspaces: "oa-server -> target" }
+      - name: fmt 检查
+        run: cargo fmt --all -- --check
+      - name: clippy
+        run: cargo clippy --all-targets -- -D warnings || true   # 上线前改为 -D
+      - name: build
+        run: cargo build --release --bin oa-server
+      - name: test
+        run: cargo test --workspace --all-features
+      - name: 上传 binary
+        uses: actions/upload-artifact@v4
+        with:
+          name: oa-server-bin
+          path: oa-server/target/release/oa-server
+          retention-days: 7
+
+  # ─── 2. Rust 安全审计 ───
+  rust-audit:
+    runs-on: ubuntu-22.04
+    defaults: { run: { working-directory: oa-server } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - run: cargo install cargo-audit --locked
+      - run: cargo audit --deny warnings
+
+  # ─── 3. Java 流程子服务 ───
+  java-build:
+    runs-on: ubuntu-22.04
+    defaults: { run: { working-directory: oa-flow-service } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "11"
+          cache: maven
+      - run: mvn -B -DskipTests=false package
+      - name: 上传 jar
+        uses: actions/upload-artifact@v4
+        with:
+          name: oa-flow-service-jar
+          path: oa-flow-service/target/oa-flow-service.jar
+          retention-days: 7
+
+  # ─── 4. 前端构建 + 依赖审计 ───
+  web-build:
+    runs-on: ubuntu-22.04
+    defaults: { run: { working-directory: oa-web } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v3
+        with: { version: 10 }
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: pnpm
+          cache-dependency-path: oa-web/pnpm-lock.yaml
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm audit --prod
+      - run: pnpm build
+      - uses: actions/upload-artifact@v4
+        with:
+          name: oa-web-dist
+          path: oa-web/dist
+          retention-days: 7
+
+  # ─── 5. 端到端 smoke（三端联跑）───
+  smoke:
+    needs: [ rust-build, java-build, web-build ]
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { name: oa-server-bin, path: oa-server/target/release }
+      - uses: actions/download-artifact@v4
+        with: { name: oa-flow-service-jar, path: oa-flow-service/target }
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: "11" }
+      - uses: pnpm/action-setup@v3
+        with: { version: 10 }
+      - uses: actions/setup-node@v4
+        with: { node-version: "20" }
+      - name: 恢复权限
+        run: |
+          chmod +x oa-server/target/release/oa-server
+          chmod +x scripts/oa-dev.sh
+      - name: 起服务 + 跑 smoke
+        run: |
+          cd oa-web && pnpm install --frozen-lockfile && cd ..
+          ./scripts/oa-dev.sh start
+          sleep 20
+          ./scripts/oa-dev.sh smoke
+      - name: 失败时收集日志
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: oa-logs
+          path: /tmp/oa-logs/
+          retention-days: 3
+
+  # ─── 6. Docker 镜像 build（仅 main 分支）───
+  docker:
+    if: github.ref == 'refs/heads/main'
+    needs: [ rust-build, java-build, web-build ]
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      - run: |
+          docker build -t tianxing/oa-server:${{ github.sha }}        oa-server
+          docker build -t tianxing/oa-flow-service:${{ github.sha }}  oa-flow-service
+          docker build -t tianxing/oa-web:${{ github.sha }}           oa-web
+      # 上线时打开 push（需先配 secrets.HARBOR_USER / HARBOR_PWD）
+      # - uses: docker/login-action@v3
+      # - run: docker push tianxing/oa-server:${{ github.sha }}
+
+  # ─── 7. MySQL 后端 smoke（双轨验证：SQLite↔MySQL feature 切换）───
+  # 起 mysql:8.0 service，显式 --features mysql 编译 oa-server，OA_REBUILD=never
+  # 让 oa-dev.sh 直接用现成产物起服务，OA_DB_BACKEND=mysql 注入 MySQL 连接串跑 smoke。
+  mysql-smoke:
+    needs: [ java-build ]
+    runs-on: ubuntu-22.04
+    services:
+      mysql:
+        image: mysql:8.0
+        env:
+          MYSQL_ROOT_PASSWORD: rootpwd
+          MYSQL_DATABASE: oa_main
+          MYSQL_USER: oa
+          MYSQL_PASSWORD: oapwd
+        ports: [ "3306:3306" ]
+        options: >-
+          --health-cmd="mysqladmin ping -h 127.0.0.1 -uroot -prootpwd"
+          --health-interval=10s --health-timeout=5s --health-retries=15
+    env:
+      OA_DB_BACKEND: mysql
+      OA_MYSQL_URL: "mysql://oa:oapwd@127.0.0.1:3306/oa_main"
+      OA_REBUILD: never           # oa-dev.sh 跳过自动构建，用下方显式产物
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with: { workspaces: "oa-server -> target" }
+      - name: 构建 MySQL 版 oa-server（debug，feature=mysql）
+        working-directory: oa-server
+        run: cargo build --no-default-features --features mysql --bin oa-server
+      - uses: actions/download-artifact@v4
+        with: { name: oa-flow-service-jar, path: oa-flow-service/target }
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: "11" }
+      - uses: pnpm/action-setup@v3
+        with: { version: 10 }
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: pnpm
+          cache-dependency-path: oa-web/pnpm-lock.yaml
+      - name: 前端依赖
+        working-directory: oa-web
+        run: pnpm install --frozen-lockfile
+      - name: 起服务（MySQL 后端）+ 跑 smoke
+        run: |
+          chmod +x scripts/oa-dev.sh
+          ./scripts/oa-dev.sh start
+          sleep 20
+          ./scripts/oa-dev.sh smoke
+      - name: 失败时收集日志
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: oa-logs-mysql
+          path: /tmp/oa-logs/
+          retention-days: 3

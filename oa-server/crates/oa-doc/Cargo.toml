@@ -1,0 +1,24 @@
+[package]
+name = "oa-doc"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+oa-common  = { workspace = true }
+oa-infra   = { workspace = true }
+oa-auth    = { workspace = true }
+oa-org         = { workspace = true }
+axum       = { workspace = true }
+serde      = { workspace = true }
+serde_json = { workspace = true }
+tracing    = { workspace = true }
+chrono     = { workspace = true }
+sqlx       = { workspace = true }
+validator  = { workspace = true }
+tokio      = { workspace = true }
+
+[features]
+# 双轨后端:转发到 oa-infra 的 sqlite/mysql(实际 sqlx backend 由 oa-infra 集中开启)。
+default = ["sqlite"]
+sqlite = ["oa-infra/sqlite"]
+mysql = ["oa-infra/mysql"]

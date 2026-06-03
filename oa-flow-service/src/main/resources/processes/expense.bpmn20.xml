@@ -1,0 +1,152 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<definitions xmlns="http://www.omg.org/spec/BPMN/20100524/MODEL"
+             xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+             xmlns:flowable="http://flowable.org/bpmn"
+             xmlns:oa="http://tianxing-oa.com/bpmn"
+             targetNamespace="http://tianxing-oa.com/processes" xmlns:bpmndi="http://www.omg.org/spec/BPMN/20100524/DI" xmlns:omgdc="http://www.omg.org/spec/DD/20100524/DC" xmlns:omgdi="http://www.omg.org/spec/DD/20100524/DI">
+
+  <process id="expense" name="费用报销" isExecutable="true">
+
+    <documentation>差旅 / 招待 / 办公 / 交通 等费用报销。
+      ≥ 5000 走部门负责人，≥ 20000 再走财务总监；其他金额仅主管 + 财务。</documentation>
+
+    <startEvent id="start" name="发起报销" flowable:initiator="applicantUsername"/>
+    <sequenceFlow id="f0" sourceRef="start" targetRef="approval_supervisor"/>
+
+    <userTask id="approval_supervisor"
+              name="直接主管审批"
+              flowable:assignee="${candidate.supervisor(applicantId)}"
+              flowable:formKey="expense_v1"/>
+    <sequenceFlow id="f1" sourceRef="approval_supervisor" targetRef="gw_amount"/>
+
+    <exclusiveGateway id="gw_amount" name="金额分级"/>
+
+    <sequenceFlow id="f2a" sourceRef="gw_amount" targetRef="approval_dept_leader">
+      <conditionExpression xsi:type="tFormalExpression">${amount != null and amount &gt;= 5000}</conditionExpression>
+    </sequenceFlow>
+    <sequenceFlow id="f2b" sourceRef="gw_amount" targetRef="finance_pay">
+      <conditionExpression xsi:type="tFormalExpression">${amount == null or amount &lt; 5000}</conditionExpression>
+    </sequenceFlow>
+
+    <userTask id="approval_dept_leader"
+              name="部门负责人审批"
+              flowable:assignee="${candidate.deptLeader(applicantId)}"
+              flowable:formKey="expense_v1"/>
+    <sequenceFlow id="f3" sourceRef="approval_dept_leader" targetRef="gw_amount_big"/>
+
+    <exclusiveGateway id="gw_amount_big" name="是否 >= 20000"/>
+    <sequenceFlow id="f4a" sourceRef="gw_amount_big" targetRef="approval_cfo">
+      <conditionExpression xsi:type="tFormalExpression">${amount &gt;= 20000}</conditionExpression>
+    </sequenceFlow>
+    <sequenceFlow id="f4b" sourceRef="gw_amount_big" targetRef="finance_pay">
+      <conditionExpression xsi:type="tFormalExpression">${amount &lt; 20000}</conditionExpression>
+    </sequenceFlow>
+
+    <userTask id="approval_cfo"
+              name="财务总监审批"
+              flowable:candidateUsers="${candidate.role('finance')}"
+              flowable:formKey="expense_v1"/>
+    <sequenceFlow id="f5" sourceRef="approval_cfo" targetRef="finance_pay"/>
+
+    <userTask id="finance_pay"
+              name="财务打款"
+              flowable:candidateUsers="${candidate.role('finance')}"
+              flowable:formKey="expense_v1"/>
+    <sequenceFlow id="f6" sourceRef="finance_pay" targetRef="end"/>
+
+    <!-- 财务打款节点超时 24 小时提醒（cancelActivity=false 不取消主任务） -->
+    <boundaryEvent id="bnd_remind_finance" attachedToRef="finance_pay" cancelActivity="false">
+      <timerEventDefinition>
+        <timeDuration>PT24H</timeDuration>
+      </timerEventDefinition>
+    </boundaryEvent>
+    <sequenceFlow id="frem_fin_a" sourceRef="bnd_remind_finance" targetRef="remind_finance"/>
+    <serviceTask id="remind_finance" name="超时提醒财务"
+                 flowable:delegateExpression="${remindDelegate}"/>
+    <sequenceFlow id="frem_fin_b" sourceRef="remind_finance" targetRef="end_remind"/>
+    <endEvent id="end_remind" name="提醒分支结束"/>
+
+    <endEvent id="end" name="结束"/>
+  </process>
+  <bpmndi:BPMNDiagram id="BPMNDiagram_expense">
+    <bpmndi:BPMNPlane id="BPMNPlane_expense" bpmnElement="expense">
+      <bpmndi:BPMNShape id="Shape_start" bpmnElement="start">
+        <omgdc:Bounds x="132" y="302" width="36" height="36"/>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Shape_approval_supervisor" bpmnElement="approval_supervisor">
+        <omgdc:Bounds x="285" y="285" width="110" height="70"/>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Shape_gw_amount" bpmnElement="gw_amount">
+        <omgdc:Bounds x="505" y="295" width="50" height="50"/>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Shape_approval_dept_leader" bpmnElement="approval_dept_leader">
+        <omgdc:Bounds x="665" y="285" width="110" height="70"/>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Shape_gw_amount_big" bpmnElement="gw_amount_big">
+        <omgdc:Bounds x="885" y="295" width="50" height="50"/>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Shape_approval_cfo" bpmnElement="approval_cfo">
+        <omgdc:Bounds x="1045" y="285" width="110" height="70"/>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Shape_finance_pay" bpmnElement="finance_pay">
+        <omgdc:Bounds x="1235" y="285" width="110" height="70"/>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Shape_bnd_remind_finance" bpmnElement="bnd_remind_finance">
+        <omgdc:Bounds x="1305" y="337" width="36" height="36"/>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Shape_remind_finance" bpmnElement="remind_finance">
+        <omgdc:Bounds x="1425" y="225" width="110" height="70"/>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Shape_end_remind" bpmnElement="end_remind">
+        <omgdc:Bounds x="1652" y="302" width="36" height="36"/>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Shape_end" bpmnElement="end">
+        <omgdc:Bounds x="1462" y="362" width="36" height="36"/>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNEdge id="Edge_f0" bpmnElement="f0">
+        <omgdi:waypoint x="168" y="320"/>
+        <omgdi:waypoint x="285" y="320"/>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Edge_f1" bpmnElement="f1">
+        <omgdi:waypoint x="395" y="320"/>
+        <omgdi:waypoint x="505" y="320"/>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Edge_f2a" bpmnElement="f2a">
+        <omgdi:waypoint x="555" y="320"/>
+        <omgdi:waypoint x="665" y="320"/>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Edge_f2b" bpmnElement="f2b">
+        <omgdi:waypoint x="555" y="320"/>
+        <omgdi:waypoint x="1235" y="320"/>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Edge_f3" bpmnElement="f3">
+        <omgdi:waypoint x="775" y="320"/>
+        <omgdi:waypoint x="885" y="320"/>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Edge_f4a" bpmnElement="f4a">
+        <omgdi:waypoint x="935" y="320"/>
+        <omgdi:waypoint x="1045" y="320"/>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Edge_f4b" bpmnElement="f4b">
+        <omgdi:waypoint x="935" y="320"/>
+        <omgdi:waypoint x="1235" y="320"/>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Edge_f5" bpmnElement="f5">
+        <omgdi:waypoint x="1155" y="320"/>
+        <omgdi:waypoint x="1235" y="320"/>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Edge_f6" bpmnElement="f6">
+        <omgdi:waypoint x="1345" y="320"/>
+        <omgdi:waypoint x="1462" y="380"/>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Edge_frem_fin_a" bpmnElement="frem_fin_a">
+        <omgdi:waypoint x="1341" y="355"/>
+        <omgdi:waypoint x="1425" y="260"/>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Edge_frem_fin_b" bpmnElement="frem_fin_b">
+        <omgdi:waypoint x="1535" y="260"/>
+        <omgdi:waypoint x="1652" y="320"/>
+      </bpmndi:BPMNEdge>
+    </bpmndi:BPMNPlane>
+  </bpmndi:BPMNDiagram>
+</definitions>

@@ -1,0 +1,22 @@
+# 部署中间产物与本地凭据（勿提交；配合 gitleaks 预提交）
+/.deploy/
+*.images.tar
+oa-images.tar
+scripts/.deploy.env
+
+# 通用
+*.log
+.DS_Store
+.superpowers/
+
+# 构建产物 / 依赖 / 本地数据库（git 安全网基线，勿提交）
+oa-server/target/
+oa-flow-service/target/
+**/node_modules/
+oa-web/dist/
+oa-web/.vite/
+# 开发态 SQLite 库（运行/迁移自动生成）
+oa-server/data/
+*.sqlite
+*.sqlite-shm
+*.sqlite-wal

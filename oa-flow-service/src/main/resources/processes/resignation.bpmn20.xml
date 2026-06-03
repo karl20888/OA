@@ -1,0 +1,108 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<definitions xmlns="http://www.omg.org/spec/BPMN/20100524/MODEL"
+             xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+             xmlns:flowable="http://flowable.org/bpmn"
+             targetNamespace="http://tianxing-oa.com/processes" xmlns:bpmndi="http://www.omg.org/spec/BPMN/20100524/DI" xmlns:omgdc="http://www.omg.org/spec/DD/20100524/DC" xmlns:omgdi="http://www.omg.org/spec/DD/20100524/DI">
+
+  <process id="resignation" name="离职申请" isExecutable="true">
+
+    <documentation>员工申请离职：主管 → 部门负责人 → HR 面谈 → 资产清退 → IT 注销账号 → HR 归档</documentation>
+
+    <startEvent id="start" name="发起离职" flowable:initiator="applicantUsername"/>
+    <sequenceFlow id="f0" sourceRef="start" targetRef="approval_supervisor"/>
+
+    <userTask id="approval_supervisor"
+              name="直接主管审批"
+              flowable:assignee="${candidate.supervisor(applicantId)}"
+              flowable:formKey="resignation_v1"/>
+    <sequenceFlow id="f1" sourceRef="approval_supervisor" targetRef="approval_dept_leader"/>
+
+    <userTask id="approval_dept_leader"
+              name="部门负责人审批"
+              flowable:assignee="${candidate.deptLeader(applicantId)}"
+              flowable:formKey="resignation_v1"/>
+    <sequenceFlow id="f2" sourceRef="approval_dept_leader" targetRef="hr_interview"/>
+
+    <userTask id="hr_interview"
+              name="HR 离职面谈"
+              flowable:candidateUsers="${candidate.role('hr')}"
+              flowable:formKey="resignation_v1"/>
+    <sequenceFlow id="f3" sourceRef="hr_interview" targetRef="asset_return"/>
+
+    <userTask id="asset_return"
+              name="资产清退"
+              flowable:candidateUsers="${candidate.role('admin')}"
+              flowable:formKey="resignation_v1"/>
+    <sequenceFlow id="f4" sourceRef="asset_return" targetRef="it_disable"/>
+
+    <userTask id="it_disable"
+              name="IT 注销账号"
+              flowable:candidateUsers="${candidate.role('it')}"
+              flowable:formKey="resignation_v1"/>
+    <sequenceFlow id="f5" sourceRef="it_disable" targetRef="hr_archive"/>
+
+    <userTask id="hr_archive"
+              name="HR 归档"
+              flowable:candidateUsers="${candidate.role('hr')}"
+              flowable:formKey="resignation_v1"/>
+    <sequenceFlow id="f6" sourceRef="hr_archive" targetRef="end"/>
+
+    <endEvent id="end" name="结束"/>
+  </process>
+  <bpmndi:BPMNDiagram id="BPMNDiagram_resignation">
+    <bpmndi:BPMNPlane id="BPMNPlane_resignation" bpmnElement="resignation">
+      <bpmndi:BPMNShape id="Shape_start" bpmnElement="start">
+        <omgdc:Bounds x="132" y="302" width="36" height="36"/>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Shape_approval_supervisor" bpmnElement="approval_supervisor">
+        <omgdc:Bounds x="285" y="285" width="110" height="70"/>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Shape_approval_dept_leader" bpmnElement="approval_dept_leader">
+        <omgdc:Bounds x="475" y="285" width="110" height="70"/>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Shape_hr_interview" bpmnElement="hr_interview">
+        <omgdc:Bounds x="665" y="285" width="110" height="70"/>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Shape_asset_return" bpmnElement="asset_return">
+        <omgdc:Bounds x="855" y="285" width="110" height="70"/>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Shape_it_disable" bpmnElement="it_disable">
+        <omgdc:Bounds x="1045" y="285" width="110" height="70"/>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Shape_hr_archive" bpmnElement="hr_archive">
+        <omgdc:Bounds x="1235" y="285" width="110" height="70"/>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Shape_end" bpmnElement="end">
+        <omgdc:Bounds x="1462" y="302" width="36" height="36"/>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNEdge id="Edge_f0" bpmnElement="f0">
+        <omgdi:waypoint x="168" y="320"/>
+        <omgdi:waypoint x="285" y="320"/>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Edge_f1" bpmnElement="f1">
+        <omgdi:waypoint x="395" y="320"/>
+        <omgdi:waypoint x="475" y="320"/>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Edge_f2" bpmnElement="f2">
+        <omgdi:waypoint x="585" y="320"/>
+        <omgdi:waypoint x="665" y="320"/>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Edge_f3" bpmnElement="f3">
+        <omgdi:waypoint x="775" y="320"/>
+        <omgdi:waypoint x="855" y="320"/>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Edge_f4" bpmnElement="f4">
+        <omgdi:waypoint x="965" y="320"/>
+        <omgdi:waypoint x="1045" y="320"/>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Edge_f5" bpmnElement="f5">
+        <omgdi:waypoint x="1155" y="320"/>
+        <omgdi:waypoint x="1235" y="320"/>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Edge_f6" bpmnElement="f6">
+        <omgdi:waypoint x="1345" y="320"/>
+        <omgdi:waypoint x="1462" y="320"/>
+      </bpmndi:BPMNEdge>
+    </bpmndi:BPMNPlane>
+  </bpmndi:BPMNDiagram>
+</definitions>

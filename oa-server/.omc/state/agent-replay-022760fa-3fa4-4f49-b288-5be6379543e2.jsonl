@@ -1,0 +1,5 @@
+{"t":0,"agent":"a98f052","agent_type":"workflow-subagent","event":"agent_start","parent_mode":"none"}
+{"t":0,"agent":"ac9974d","agent_type":"workflow-subagent","event":"agent_start","parent_mode":"none"}
+{"t":0,"agent":"a786f81","agent_type":"workflow-subagent","event":"agent_stop","success":true}
+{"t":0,"agent":"a98f052","agent_type":"workflow-subagent","event":"agent_stop","success":true,"duration_ms":123622}
+{"t":0,"agent":"ac9974d","agent_type":"workflow-subagent","event":"agent_stop","success":true,"duration_ms":104185}

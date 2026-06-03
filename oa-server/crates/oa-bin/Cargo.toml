@@ -1,0 +1,26 @@
+[package]
+name = "oa-bin"
+version.workspace = true
+edition.workspace = true
+
+[[bin]]
+name = "oa-server"
+path = "src/main.rs"
+
+[dependencies]
+oa-common  = { workspace = true }
+oa-infra   = { workspace = true }
+oa-system  = { workspace = true }
+oa-web     = { workspace = true }
+axum       = { workspace = true }
+tokio      = { workspace = true }
+anyhow     = { workspace = true }
+tracing    = { workspace = true }
+tracing-subscriber = { workspace = true }
+dotenvy    = { workspace = true }
+
+[features]
+# 双轨后端:转发到 oa-infra 的 sqlite/mysql(实际 sqlx backend 由 oa-infra 集中开启)。
+default = ["sqlite"]
+sqlite = ["oa-infra/sqlite"]
+mysql = ["oa-infra/mysql"]

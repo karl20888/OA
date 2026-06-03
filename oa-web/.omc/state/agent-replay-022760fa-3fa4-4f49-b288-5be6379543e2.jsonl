@@ -1,0 +1,8 @@
+{"t":0,"agent":"a3b52c3","agent_type":"workflow-subagent","event":"agent_start","parent_mode":"none"}
+{"t":0,"agent":"a2aa721","agent_type":"workflow-subagent","event":"agent_start","parent_mode":"none"}
+{"t":0,"agent":"acc9103","agent_type":"workflow-subagent","event":"agent_start","parent_mode":"none"}
+{"t":0,"agent":"aed4d22","agent_type":"workflow-subagent","event":"agent_start","parent_mode":"none"}
+{"t":0,"agent":"acc9103","agent_type":"workflow-subagent","event":"agent_stop","success":true,"duration_ms":282159}
+{"t":0,"agent":"a3b52c3","agent_type":"workflow-subagent","event":"agent_stop","success":true,"duration_ms":387965}
+{"t":0,"agent":"a2aa721","agent_type":"workflow-subagent","event":"agent_stop","success":true,"duration_ms":409919}
+{"t":0,"agent":"aed4d22","agent_type":"workflow-subagent","event":"agent_stop","success":true,"duration_ms":530749}

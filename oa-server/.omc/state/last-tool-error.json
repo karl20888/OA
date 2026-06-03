@@ -1,0 +1,7 @@
+{
+  "tool_name": "Read",
+  "tool_input_preview": "{\"file_path\":\"/home/karl/Working/TianXing/OA/oa-server/scripts/oa-dev.sh\",\"offset\":1355,\"limit\":130}",
+  "error": "File does not exist. Note: your current working directory is /home/karl/Working/TianXing/OA/oa-server.",
+  "timestamp": "2026-06-02T07:32:56.579Z",
+  "retry_count": 1
+}

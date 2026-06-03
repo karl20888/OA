@@ -1,0 +1,25 @@
+import { createApp } from 'vue'
+import { createPinia } from 'pinia'
+// Element Plus 组件/样式经 unplugin（见 vite.config.ts ElementPlusResolver）按需自动导入，
+// 此处不再全量 import 'element-plus' + 全量 CSS，以免架空按需、首屏被拉胖 ~1.2MB。
+
+import { installPassiveEventDefaults } from './utils/passive-events'
+import { whitelistIcons } from './config/icons'
+import App from './App.vue'
+import router from './router'
+import './styles/global.scss'
+
+// 须在任何组件挂载 / echarts 初始化之前执行,消除滚轮事件的 non-passive 违规警告。
+installPassiveEventDefaults()
+
+const app = createApp(App)
+
+// 仅注册「以字符串名动态渲染」的图标（菜单/路由 meta.icon、Tab、侧边栏兜底等），
+// 替代此前全量循环注册 371 个图标。页内用 markRaw(具名 import) 的图标不依赖全局注册。
+for (const [key, component] of Object.entries(whitelistIcons)) {
+  app.component(key, component)
+}
+
+app.use(createPinia())
+app.use(router)
+app.mount('#app')

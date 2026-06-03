@@ -1,0 +1,40 @@
+[package]
+name = "oa-web"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+oa-common     = { workspace = true }
+oa-infra      = { workspace = true }
+oa-auth       = { workspace = true }
+oa-system     = { workspace = true }
+oa-org        = { workspace = true }
+oa-asset      = { workspace = true }
+oa-hr         = { workspace = true }
+oa-doc        = { workspace = true }
+oa-admin      = { workspace = true }
+oa-integ      = { workspace = true }
+oa-file       = { workspace = true }
+oa-flow-proxy = { workspace = true }
+axum          = { workspace = true }
+metrics       = { workspace = true }
+metrics-exporter-prometheus = { workspace = true }
+tower         = { workspace = true }
+tower-http    = { workspace = true }
+tower_governor = { workspace = true }
+governor       = { workspace = true }
+serde         = { workspace = true }
+serde_json    = { workspace = true }
+sqlx          = { workspace = true }
+chrono        = { workspace = true }
+tracing       = { workspace = true }
+tokio         = { workspace = true }
+futures       = { workspace = true }
+reqwest       = { workspace = true }
+anyhow        = { workspace = true }
+
+[features]
+# 双轨后端:转发到 oa-infra 的 sqlite/mysql(实际 sqlx backend 由 oa-infra 集中开启)。
+default = ["sqlite"]
+sqlite = ["oa-infra/sqlite"]
+mysql = ["oa-infra/mysql"]

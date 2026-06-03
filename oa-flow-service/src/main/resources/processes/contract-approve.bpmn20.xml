@@ -1,0 +1,143 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<definitions xmlns="http://www.omg.org/spec/BPMN/20100524/MODEL"
+             xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+             xmlns:flowable="http://flowable.org/bpmn"
+             targetNamespace="http://tianxing-oa.com/processes" xmlns:bpmndi="http://www.omg.org/spec/BPMN/20100524/DI" xmlns:omgdc="http://www.omg.org/spec/DD/20100524/DC" xmlns:omgdi="http://www.omg.org/spec/DD/20100524/DI">
+
+  <process id="contract-approve" name="合同审批" isExecutable="true">
+
+    <documentation>合同审批：业务主管 → 法务 → 财务 → 高层（≥ 50w）→ 用印</documentation>
+
+    <startEvent id="start" name="发起合同" flowable:initiator="applicantUsername"/>
+    <sequenceFlow id="f0" sourceRef="start" targetRef="approval_supervisor"/>
+
+    <userTask id="approval_supervisor"
+              name="业务主管审批"
+              flowable:assignee="${candidate.supervisor(applicantId)}"
+              flowable:formKey="contract_v1"/>
+    <sequenceFlow id="f1" sourceRef="approval_supervisor" targetRef="legal_review"/>
+
+    <userTask id="legal_review"
+              name="法务审查"
+              flowable:candidateUsers="${candidate.role('legal')}"
+              flowable:formKey="contract_v1"/>
+    <sequenceFlow id="f2" sourceRef="legal_review" targetRef="finance_review"/>
+
+    <userTask id="finance_review"
+              name="财务审查"
+              flowable:candidateUsers="${candidate.role('finance')}"
+              flowable:formKey="contract_v1"/>
+    <sequenceFlow id="f3" sourceRef="finance_review" targetRef="gw_amount"/>
+
+    <exclusiveGateway id="gw_amount" name="是否 >= 500000"/>
+    <sequenceFlow id="f4a" sourceRef="gw_amount" targetRef="top_approval">
+      <conditionExpression xsi:type="tFormalExpression">${amount != null and amount &gt;= 500000}</conditionExpression>
+    </sequenceFlow>
+    <sequenceFlow id="f4b" sourceRef="gw_amount" targetRef="seal">
+      <conditionExpression xsi:type="tFormalExpression">${amount == null or amount &lt; 500000}</conditionExpression>
+    </sequenceFlow>
+
+    <userTask id="top_approval"
+              name="高层审批"
+              flowable:assignee="${candidate.topLeader(applicantId)}"
+              flowable:formKey="contract_v1"/>
+    <sequenceFlow id="f5" sourceRef="top_approval" targetRef="seal"/>
+
+    <userTask id="seal"
+              name="用印"
+              flowable:candidateUsers="${candidate.role('admin')}"
+              flowable:formKey="contract_v1"/>
+    <sequenceFlow id="f6" sourceRef="seal" targetRef="end"/>
+
+    <!-- 法务审查节点超时 24 小时提醒（cancelActivity=false 不取消主任务） -->
+    <boundaryEvent id="bnd_remind_legal" attachedToRef="legal_review" cancelActivity="false">
+      <timerEventDefinition>
+        <timeDuration>PT24H</timeDuration>
+      </timerEventDefinition>
+    </boundaryEvent>
+    <sequenceFlow id="frem_legal_a" sourceRef="bnd_remind_legal" targetRef="remind_legal"/>
+    <serviceTask id="remind_legal" name="超时提醒法务"
+                 flowable:delegateExpression="${remindDelegate}"/>
+    <sequenceFlow id="frem_legal_b" sourceRef="remind_legal" targetRef="end_remind"/>
+    <endEvent id="end_remind" name="提醒分支结束"/>
+
+    <endEvent id="end" name="结束"/>
+  </process>
+  <bpmndi:BPMNDiagram id="BPMNDiagram_contract-approve">
+    <bpmndi:BPMNPlane id="BPMNPlane_contract-approve" bpmnElement="contract-approve">
+      <bpmndi:BPMNShape id="Shape_start" bpmnElement="start">
+        <omgdc:Bounds x="132" y="302" width="36" height="36"/>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Shape_approval_supervisor" bpmnElement="approval_supervisor">
+        <omgdc:Bounds x="285" y="285" width="110" height="70"/>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Shape_legal_review" bpmnElement="legal_review">
+        <omgdc:Bounds x="475" y="285" width="110" height="70"/>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Shape_finance_review" bpmnElement="finance_review">
+        <omgdc:Bounds x="665" y="225" width="110" height="70"/>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Shape_gw_amount" bpmnElement="gw_amount">
+        <omgdc:Bounds x="885" y="235" width="50" height="50"/>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Shape_top_approval" bpmnElement="top_approval">
+        <omgdc:Bounds x="1045" y="285" width="110" height="70"/>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Shape_seal" bpmnElement="seal">
+        <omgdc:Bounds x="1235" y="285" width="110" height="70"/>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Shape_bnd_remind_legal" bpmnElement="bnd_remind_legal">
+        <omgdc:Bounds x="545" y="337" width="36" height="36"/>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Shape_remind_legal" bpmnElement="remind_legal">
+        <omgdc:Bounds x="665" y="345" width="110" height="70"/>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Shape_end_remind" bpmnElement="end_remind">
+        <omgdc:Bounds x="892" y="362" width="36" height="36"/>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Shape_end" bpmnElement="end">
+        <omgdc:Bounds x="1462" y="302" width="36" height="36"/>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNEdge id="Edge_f0" bpmnElement="f0">
+        <omgdi:waypoint x="168" y="320"/>
+        <omgdi:waypoint x="285" y="320"/>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Edge_f1" bpmnElement="f1">
+        <omgdi:waypoint x="395" y="320"/>
+        <omgdi:waypoint x="475" y="320"/>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Edge_f2" bpmnElement="f2">
+        <omgdi:waypoint x="585" y="320"/>
+        <omgdi:waypoint x="665" y="260"/>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Edge_f3" bpmnElement="f3">
+        <omgdi:waypoint x="775" y="260"/>
+        <omgdi:waypoint x="885" y="260"/>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Edge_f4a" bpmnElement="f4a">
+        <omgdi:waypoint x="935" y="260"/>
+        <omgdi:waypoint x="1045" y="320"/>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Edge_f4b" bpmnElement="f4b">
+        <omgdi:waypoint x="935" y="260"/>
+        <omgdi:waypoint x="1235" y="320"/>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Edge_f5" bpmnElement="f5">
+        <omgdi:waypoint x="1155" y="320"/>
+        <omgdi:waypoint x="1235" y="320"/>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Edge_f6" bpmnElement="f6">
+        <omgdi:waypoint x="1345" y="320"/>
+        <omgdi:waypoint x="1462" y="320"/>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Edge_frem_legal_a" bpmnElement="frem_legal_a">
+        <omgdi:waypoint x="581" y="355"/>
+        <omgdi:waypoint x="665" y="380"/>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Edge_frem_legal_b" bpmnElement="frem_legal_b">
+        <omgdi:waypoint x="775" y="380"/>
+        <omgdi:waypoint x="892" y="380"/>
+      </bpmndi:BPMNEdge>
+    </bpmndi:BPMNPlane>
+  </bpmndi:BPMNDiagram>
+</definitions>

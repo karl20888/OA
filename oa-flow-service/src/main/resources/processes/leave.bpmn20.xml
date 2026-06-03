@@ -1,0 +1,135 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<definitions xmlns="http://www.omg.org/spec/BPMN/20100524/MODEL"
+             xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+             xmlns:flowable="http://flowable.org/bpmn"
+             xmlns:oa="http://tianxing-oa.com/bpmn"
+             targetNamespace="http://tianxing-oa.com/processes" xmlns:bpmndi="http://www.omg.org/spec/BPMN/20100524/DI" xmlns:omgdc="http://www.omg.org/spec/DD/20100524/DC" xmlns:omgdi="http://www.omg.org/spec/DD/20100524/DI">
+
+  <process id="leave" name="请假申请" isExecutable="true">
+
+    <documentation>员工请假流程：直接主管 → 部门负责人（>=3 天）→ HR 备案。
+      主管节点超时 24 小时自动触发提醒（boundaryEvent + RemindDelegate）</documentation>
+
+    <startEvent id="start" name="发起请假" flowable:initiator="applicantUsername"/>
+
+    <sequenceFlow id="f0" sourceRef="start" targetRef="approval_supervisor"/>
+
+    <!-- 直接主管审批 -->
+    <userTask id="approval_supervisor"
+              name="直接主管审批"
+              flowable:assignee="${candidate.supervisor(applicantId)}"
+              flowable:formKey="leave_v1">
+      <documentation>主管 24 小时内审批，超时自动提醒。主管不允许修改申请人填写的 days 字段。</documentation>
+      <extensionElements>
+        <oa:fieldPerm field="days"   mode="readonly"/>
+        <oa:fieldPerm field="reason" mode="readonly"/>
+      </extensionElements>
+    </userTask>
+
+    <!-- 超时提醒：cancelActivity=false 不取消主任务 -->
+    <boundaryEvent id="bnd_remind_supervisor" attachedToRef="approval_supervisor" cancelActivity="false">
+      <timerEventDefinition>
+        <timeDuration>PT24H</timeDuration>
+      </timerEventDefinition>
+    </boundaryEvent>
+    <sequenceFlow id="frem_a" sourceRef="bnd_remind_supervisor" targetRef="remind_supervisor"/>
+    <serviceTask id="remind_supervisor" name="超时提醒主管"
+                 flowable:delegateExpression="${remindDelegate}"/>
+    <sequenceFlow id="frem_b" sourceRef="remind_supervisor" targetRef="end_remind"/>
+    <endEvent id="end_remind" name="提醒分支结束"/>
+
+    <sequenceFlow id="f1" sourceRef="approval_supervisor" targetRef="gw_days"/>
+
+    <!-- 分支：>= 3 天 走部门负责人，否则直接 HR 备案 -->
+    <exclusiveGateway id="gw_days" name="是否 >= 3 天"/>
+
+    <sequenceFlow id="f2" sourceRef="gw_days" targetRef="approval_dept_leader">
+      <conditionExpression xsi:type="tFormalExpression">${days != null and days &gt;= 3}</conditionExpression>
+    </sequenceFlow>
+    <sequenceFlow id="f3" sourceRef="gw_days" targetRef="hr_record">
+      <conditionExpression xsi:type="tFormalExpression">${days == null or days &lt; 3}</conditionExpression>
+    </sequenceFlow>
+
+    <!-- 部门负责人 -->
+    <userTask id="approval_dept_leader"
+              name="部门负责人审批"
+              flowable:assignee="${candidate.deptLeader(applicantId)}"
+              flowable:formKey="leave_v1"/>
+
+    <sequenceFlow id="f4" sourceRef="approval_dept_leader" targetRef="hr_record"/>
+
+    <!-- HR 备案 -->
+    <userTask id="hr_record"
+              name="HR 备案"
+              flowable:candidateUsers="${candidate.role('hr')}"
+              flowable:formKey="leave_v1"/>
+
+    <sequenceFlow id="f5" sourceRef="hr_record" targetRef="end"/>
+
+    <endEvent id="end" name="结束"/>
+
+  </process>
+  <bpmndi:BPMNDiagram id="BPMNDiagram_leave">
+    <bpmndi:BPMNPlane id="BPMNPlane_leave" bpmnElement="leave">
+      <bpmndi:BPMNShape id="Shape_start" bpmnElement="start">
+        <omgdc:Bounds x="132" y="302" width="36" height="36"/>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Shape_approval_supervisor" bpmnElement="approval_supervisor">
+        <omgdc:Bounds x="285" y="285" width="110" height="70"/>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Shape_bnd_remind_supervisor" bpmnElement="bnd_remind_supervisor">
+        <omgdc:Bounds x="355" y="337" width="36" height="36"/>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Shape_remind_supervisor" bpmnElement="remind_supervisor">
+        <omgdc:Bounds x="475" y="225" width="110" height="70"/>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Shape_end_remind" bpmnElement="end_remind">
+        <omgdc:Bounds x="702" y="242" width="36" height="36"/>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Shape_gw_days" bpmnElement="gw_days">
+        <omgdc:Bounds x="505" y="355" width="50" height="50"/>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Shape_approval_dept_leader" bpmnElement="approval_dept_leader">
+        <omgdc:Bounds x="665" y="345" width="110" height="70"/>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Shape_hr_record" bpmnElement="hr_record">
+        <omgdc:Bounds x="855" y="285" width="110" height="70"/>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Shape_end" bpmnElement="end">
+        <omgdc:Bounds x="1082" y="302" width="36" height="36"/>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNEdge id="Edge_f0" bpmnElement="f0">
+        <omgdi:waypoint x="168" y="320"/>
+        <omgdi:waypoint x="285" y="320"/>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Edge_frem_a" bpmnElement="frem_a">
+        <omgdi:waypoint x="391" y="355"/>
+        <omgdi:waypoint x="475" y="260"/>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Edge_frem_b" bpmnElement="frem_b">
+        <omgdi:waypoint x="585" y="260"/>
+        <omgdi:waypoint x="702" y="260"/>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Edge_f1" bpmnElement="f1">
+        <omgdi:waypoint x="395" y="320"/>
+        <omgdi:waypoint x="505" y="380"/>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Edge_f2" bpmnElement="f2">
+        <omgdi:waypoint x="555" y="380"/>
+        <omgdi:waypoint x="665" y="380"/>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Edge_f3" bpmnElement="f3">
+        <omgdi:waypoint x="555" y="380"/>
+        <omgdi:waypoint x="855" y="320"/>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Edge_f4" bpmnElement="f4">
+        <omgdi:waypoint x="775" y="380"/>
+        <omgdi:waypoint x="855" y="320"/>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Edge_f5" bpmnElement="f5">
+        <omgdi:waypoint x="965" y="320"/>
+        <omgdi:waypoint x="1082" y="320"/>
+      </bpmndi:BPMNEdge>
+    </bpmndi:BPMNPlane>
+  </bpmndi:BPMNDiagram>
+</definitions>

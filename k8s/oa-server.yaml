@@ -1,0 +1,107 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: oa-server
+  namespace: oa
+  labels:
+    app: oa-server
+spec:
+  # ⚠️ 副本数与数据库后端强相关:
+  #   - SQLite(默认/单文件 + 下方 ReadWriteOnce PVC)只能单写,**replicas 必须锁 1**;
+  #     RWO PVC 也无法被多 Pod 同时挂载,多副本会调度失败/数据损坏。
+  #   - 切到 MySQL(外部托管,无本地 PVC 依赖)后,可改回 replicas: 2 并启用下方 HPA。
+  # 当前默认 SQLite,故 replicas: 1。
+  replicas: 1
+  selector:
+    matchLabels:
+      app: oa-server
+  template:
+    metadata:
+      labels:
+        app: oa-server
+    spec:
+      containers:
+        - name: oa-server
+          image: oa-server:latest
+          ports:
+            - containerPort: 8080
+          # 迁移说明:迁移是“编译期内嵌”(sqlx::migrate! 宏),随服务启动自动执行,
+          # 无需任何额外命令/参数(oa-server 二进制不解析命令行参数)。
+          env:
+            - name: OA__SERVER__HOST
+              value: "0.0.0.0"
+            - name: OA__SERVER__PORT
+              value: "8080"
+            # ── 数据库后端(二选一)──
+            # (默认)SQLite:单文件,落在下方 RWO PVC;仅适合单副本/演示环境。
+            - name: OA__DATABASE__URL
+              value: "sqlite:///data/oa.sqlite"
+            # (生产)MySQL:改用下面这行(并删除/注释上面的 sqlite 行),
+            # 同时删除本 Deployment 的 volumeMounts/volumes 与 PVC、把 replicas 调回 2、
+            # 启用文件末尾的 HPA。连接串放 Secret,勿在此写死真实账号口令。
+            # - name: OA__DATABASE__URL
+            #   valueFrom:
+            #     secretKeyRef:
+            #       name: oa-secrets
+            #       key: database-url   # 形如 mysql://oa:<password>@oa-mysql:3306/oa
+            - name: OA__JWT__SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: oa-secrets
+                  key: jwt-secret
+            - name: OA__FLOW__BASE_URL
+              value: "http://oa-flow-service:8081"
+          volumeMounts:
+            - name: data
+              mountPath: /data
+          livenessProbe:
+            httpGet:
+              path: /livez
+              port: 8080
+            initialDelaySeconds: 10
+            periodSeconds: 10
+          readinessProbe:
+            httpGet:
+              path: /readyz
+              port: 8080
+            initialDelaySeconds: 5
+            periodSeconds: 5
+      volumes:
+        - name: data
+          persistentVolumeClaim:
+            claimName: oa-server-pvc
+---
+# SQLite 数据卷:ReadWriteOnce(单 Pod 挂载)。切 MySQL 后整段可删除。
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: oa-server-pvc
+  namespace: oa
+spec:
+  accessModes:
+    - ReadWriteOnce
+  resources:
+    requests:
+      storage: 2Gi
+---
+# ⚠️ HPA 默认禁用:与 SQLite 单写 + RWO PVC 冲突(多副本无法挂载同一卷)。
+# 切到 MySQL 后,把上面 Deployment 的 replicas 调回 2,再取消下方整段注释即可启用弹性伸缩。
+# apiVersion: autoscaling/v2
+# kind: HorizontalPodAutoscaler
+# metadata:
+#   name: oa-server-hpa
+#   namespace: oa
+# spec:
+#   scaleTargetRef:
+#     apiVersion: apps/v1
+#     kind: Deployment
+#     name: oa-server
+#   minReplicas: 2
+#   maxReplicas: 6
+#   metrics:
+#     - type: Resource
+#       resource:
+#         name: cpu
+#         target:
+#           type: Utilization
+#           averageUtilization: 70

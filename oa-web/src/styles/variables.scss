@@ -1,0 +1,98 @@
+// 天行 OA 设计 Token
+// ──────────────────────────────────────────────
+
+// 主色（科技蓝，与"天行/云泽"科技感对齐）
+$brand-primary:   #2563eb;
+$brand-primary-dark: #1e40af;
+$brand-primary-light: #dbeafe;
+$brand-accent:    #06b6d4;
+
+// 状态色
+$color-success: #10b981;
+$color-warning: #f59e0b;
+$color-danger:  #ef4444;
+$color-info:    #6366f1;
+
+// 中性色
+$text-primary:    #111827;
+$text-secondary:  #4b5563;
+$text-tertiary:   #9ca3af;
+$text-disabled:   #d1d5db;
+$text-inverse:    #ffffff;
+
+$bg-page:         #f5f7fa;
+$bg-card:         #ffffff;
+$bg-hover:        #f3f4f6;
+$bg-active:       #e5e7eb;
+
+$border-light:    #f0f0f0;
+$border-base:     #e5e7eb;
+$border-strong:   #d1d5db;
+
+// 侧边栏（深色科技感）
+$sidebar-bg:        #0f172a;
+$sidebar-bg-hover:  #1e293b;
+$sidebar-bg-active: #2563eb;
+$sidebar-text:      #cbd5e1;
+$sidebar-text-active: #ffffff;
+$sidebar-logo-bg:   #020617;
+
+// 顶部
+$header-bg:       #ffffff;
+$header-height:   56px;
+$tabs-height:     40px;
+$breadcrumb-height: 36px;
+$sidebar-width:   220px;
+$sidebar-width-collapsed: 64px;
+
+// 字号
+$fs-xs:   12px;
+$fs-sm:   13px;
+$fs-base: 14px;
+$fs-md:   15px;
+$fs-lg:   16px;
+$fs-xl:   18px;
+$fs-2xl:  22px;
+$fs-3xl:  28px;
+
+// 间距 (4 倍数)
+$sp-1: 4px;
+$sp-2: 8px;
+$sp-3: 12px;
+$sp-4: 16px;
+$sp-5: 20px;
+$sp-6: 24px;
+$sp-8: 32px;
+$sp-10: 40px;
+$sp-12: 48px;
+$sp-16: 64px;
+
+// 圆角
+$radius-sm: 4px;
+$radius-md: 6px;
+$radius-lg: 8px;
+$radius-xl: 12px;
+$radius-full: 9999px;
+
+// 阴影
+$shadow-sm:  0 1px 2px 0 rgba(0, 0, 0, 0.04);
+$shadow-md:  0 4px 6px -1px rgba(0, 0, 0, 0.06), 0 2px 4px -2px rgba(0, 0, 0, 0.04);
+$shadow-lg:  0 10px 15px -3px rgba(0, 0, 0, 0.08), 0 4px 6px -4px rgba(0, 0, 0, 0.04);
+$shadow-xl:  0 20px 25px -5px rgba(0, 0, 0, 0.10), 0 8px 10px -6px rgba(0, 0, 0, 0.04);
+
+// 动画
+$ease:  cubic-bezier(0.4, 0, 0.2, 1);
+$dur-fast:   150ms;
+$dur-base:   250ms;
+$dur-slow:   400ms;
+
+// z-index
+$z-sidebar: 100;
+$z-header:  90;
+$z-modal:   1000;
+$z-toast:   2000;
+
+// 通用渐变
+$gradient-primary: linear-gradient(135deg, #2563eb 0%, #06b6d4 100%);
+$gradient-aurora:  linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+$gradient-ocean:   linear-gradient(135deg, #0ea5e9 0%, #0284c7 50%, #1e3a8a 100%);

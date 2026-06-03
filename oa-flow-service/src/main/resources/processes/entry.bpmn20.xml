@@ -1,0 +1,82 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<definitions xmlns="http://www.omg.org/spec/BPMN/20100524/MODEL"
+             xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+             xmlns:flowable="http://flowable.org/bpmn"
+             targetNamespace="http://tianxing-oa.com/processes" xmlns:bpmndi="http://www.omg.org/spec/BPMN/20100524/DI" xmlns:omgdc="http://www.omg.org/spec/DD/20100524/DC" xmlns:omgdi="http://www.omg.org/spec/DD/20100524/DI">
+
+  <process id="entry" name="入职申请" isExecutable="true">
+
+    <documentation>HR 发起入职：直属上级确认 → IT 开账号 → 行政准备工位 → HR 归档</documentation>
+
+    <startEvent id="start" name="HR 发起入职" flowable:initiator="applicantUsername"/>
+    <sequenceFlow id="f0" sourceRef="start" targetRef="leader_confirm"/>
+
+    <userTask id="leader_confirm"
+              name="直属上级确认"
+              flowable:assignee="${candidate.supervisor(applicantId)}"
+              flowable:formKey="entry_v1"/>
+    <sequenceFlow id="f1" sourceRef="leader_confirm" targetRef="it_account"/>
+
+    <userTask id="it_account"
+              name="IT 开账号"
+              flowable:candidateUsers="${candidate.role('it')}"
+              flowable:formKey="entry_v1"/>
+    <sequenceFlow id="f2" sourceRef="it_account" targetRef="admin_workstation"/>
+
+    <userTask id="admin_workstation"
+              name="行政准备工位"
+              flowable:candidateUsers="${candidate.role('admin')}"
+              flowable:formKey="entry_v1"/>
+    <sequenceFlow id="f3" sourceRef="admin_workstation" targetRef="hr_archive"/>
+
+    <userTask id="hr_archive"
+              name="HR 归档"
+              flowable:candidateUsers="${candidate.role('hr')}"
+              flowable:formKey="entry_v1"/>
+    <sequenceFlow id="f4" sourceRef="hr_archive" targetRef="end"/>
+
+    <endEvent id="end" name="结束"/>
+  </process>
+  <bpmndi:BPMNDiagram id="BPMNDiagram_entry">
+    <bpmndi:BPMNPlane id="BPMNPlane_entry" bpmnElement="entry">
+      <bpmndi:BPMNShape id="Shape_start" bpmnElement="start">
+        <omgdc:Bounds x="132" y="302" width="36" height="36"/>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Shape_leader_confirm" bpmnElement="leader_confirm">
+        <omgdc:Bounds x="285" y="285" width="110" height="70"/>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Shape_it_account" bpmnElement="it_account">
+        <omgdc:Bounds x="475" y="285" width="110" height="70"/>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Shape_admin_workstation" bpmnElement="admin_workstation">
+        <omgdc:Bounds x="665" y="285" width="110" height="70"/>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Shape_hr_archive" bpmnElement="hr_archive">
+        <omgdc:Bounds x="855" y="285" width="110" height="70"/>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Shape_end" bpmnElement="end">
+        <omgdc:Bounds x="1082" y="302" width="36" height="36"/>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNEdge id="Edge_f0" bpmnElement="f0">
+        <omgdi:waypoint x="168" y="320"/>
+        <omgdi:waypoint x="285" y="320"/>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Edge_f1" bpmnElement="f1">
+        <omgdi:waypoint x="395" y="320"/>
+        <omgdi:waypoint x="475" y="320"/>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Edge_f2" bpmnElement="f2">
+        <omgdi:waypoint x="585" y="320"/>
+        <omgdi:waypoint x="665" y="320"/>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Edge_f3" bpmnElement="f3">
+        <omgdi:waypoint x="775" y="320"/>
+        <omgdi:waypoint x="855" y="320"/>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Edge_f4" bpmnElement="f4">
+        <omgdi:waypoint x="965" y="320"/>
+        <omgdi:waypoint x="1082" y="320"/>
+      </bpmndi:BPMNEdge>
+    </bpmndi:BPMNPlane>
+  </bpmndi:BPMNDiagram>
+</definitions>

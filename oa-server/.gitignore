@@ -1,0 +1,10 @@
+/target
+/data
+.env
+*.sqlite
+*.sqlite-journal
+*.sqlite-wal
+*.sqlite-shm
+.idea
+.vscode
+*.log

@@ -1,0 +1,10 @@
+{"t":0,"agent":"ad36401","agent_type":"Explore","event":"agent_start","parent_mode":"none"}
+{"t":0,"agent":"ad2e6d7","agent_type":"Explore","event":"agent_start","parent_mode":"none"}
+{"t":0,"agent":"ac9f738","agent_type":"Explore","event":"agent_start","parent_mode":"none"}
+{"t":0,"agent":"ad36401","agent_type":"Explore","event":"agent_stop","success":true,"duration_ms":120733}
+{"t":0,"agent":"ad2e6d7","agent_type":"Explore","event":"agent_stop","success":true,"duration_ms":158970}
+{"t":0,"agent":"ac9f738","agent_type":"Explore","event":"agent_stop","success":true,"duration_ms":154784}
+{"t":0,"agent":"a04bff0","agent_type":"Plan","event":"agent_start","parent_mode":"none"}
+{"t":0,"agent":"a34bde5","agent_type":"Plan","event":"agent_start","parent_mode":"none"}
+{"t":0,"agent":"a04bff0","agent_type":"Plan","event":"agent_stop","success":true,"duration_ms":252773}
+{"t":0,"agent":"a34bde5","agent_type":"Plan","event":"agent_stop","success":true,"duration_ms":222461}

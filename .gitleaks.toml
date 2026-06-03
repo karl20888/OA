@@ -1,0 +1,44 @@
+# gitleaks 配置：扫描 git 历史 / 暂存区中的密钥
+# 用法：
+#   gitleaks detect --source . --redact            # 扫工作树
+#   gitleaks protect --staged --redact             # 扫 staged，pre-commit hook 用
+#
+# 上线前必跑 + 历史清理（git filter-branch / BFG）
+
+title = "天行 OA gitleaks 规则"
+
+# 复用内置规则（AWS / GitHub Token / Slack 等）
+[extend]
+useDefault = true
+
+# ─── 项目自定义规则 ───
+
+[[rules]]
+id = "oa-jwt-secret-leak"
+description = "天行 OA JWT secret 不能进生产代码（dev 占位除外）"
+regex = '''(?i)(jwt[_-]?secret|OA_JWT_SECRET|OA_JWT__SECRET)\s*[:=]\s*['"]?([A-Za-z0-9+/=_-]{32,})['"]?'''
+tags = [ "secret", "jwt" ]
+
+[[rules]]
+id = "oa-mysql-prod-pwd"
+description = "MySQL 生产密码不可硬编码"
+regex = '''mysql://[a-zA-Z0-9_]+:([^@\s]+)@'''
+tags = [ "secret", "db" ]
+
+# ─── 白名单（dev 期允许的占位值）───
+[allowlist]
+description = "允许 dev 占位 secret"
+regexes = [
+  '''tianxing-oa-dev-secret-please-change-in-prod-environment-do-not-use''',
+  '''REPLACE-WITH-64-CHAR-RANDOM-STRING-IN-PRODUCTION-BEFORE-RELEASE''',
+  '''Admin@123456''',
+  '''Demo@123456''',
+]
+paths = [
+  '''docs/.*\.md''',                              # 文档示意
+  '''oa-server/config/default\.toml''',           # dev 默认配置
+  '''oa-flow-service/src/main/resources/application\.yml''',
+  '''k8s/configmap\.yaml''',                      # 占位 Secret
+  '''docker-compose\.yml''',
+  '''\.gitleaks\.toml''',                         # 本文件
+]

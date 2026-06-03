@@ -1,0 +1,105 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/oa-bin",
+    "crates/oa-common",
+    "crates/oa-infra",
+    "crates/oa-auth",
+    "crates/oa-system",
+    "crates/oa-org",
+    "crates/oa-asset",
+    "crates/oa-hr",
+    "crates/oa-doc",
+    "crates/oa-admin",
+    "crates/oa-integ",
+    "crates/oa-file",
+    "crates/oa-flow-proxy",
+    "crates/oa-web",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.78"
+license = "Proprietary"
+authors = ["TianXing OA Team"]
+
+[workspace.dependencies]
+# 内部 crates
+oa-common      = { path = "crates/oa-common" }
+oa-infra       = { path = "crates/oa-infra" }
+oa-auth        = { path = "crates/oa-auth" }
+oa-system      = { path = "crates/oa-system" }
+oa-org         = { path = "crates/oa-org" }
+oa-asset       = { path = "crates/oa-asset" }
+oa-hr          = { path = "crates/oa-hr" }
+oa-doc         = { path = "crates/oa-doc" }
+oa-admin       = { path = "crates/oa-admin" }
+oa-integ       = { path = "crates/oa-integ" }
+oa-file        = { path = "crates/oa-file" }
+oa-flow-proxy  = { path = "crates/oa-flow-proxy" }
+oa-web         = { path = "crates/oa-web" }
+
+# 异步
+tokio        = { version = "1", features = ["full"] }
+async-trait  = "0.1"
+futures      = "0.3"
+
+# Web
+axum         = { version = "0.7", features = ["macros", "ws", "multipart"] }
+tower        = "0.4"
+tower-http   = { version = "0.5", features = ["cors", "trace", "compression-gzip", "limit", "set-header"] }
+# 限流：tower-governor 0.4 适配 axum 0.7 / tower-http 0.5（GovernorLayer + GlobalKeyExtractor）
+# 同时直接依赖内层 governor 0.6（与 tower_governor 0.4.3 锁定一致），以命名 NoOpMiddleware<QuantaInstant> 泛型。
+tower_governor = "0.4"
+governor     = "0.6"
+hyper        = { version = "1", features = ["full"] }
+# Prometheus 指标：直连 metrics-exporter-prometheus，default-features=false 去掉自带 http-listener
+# （避免与已占用端口冲突；/metrics 由我们自建路由 + install_recorder 渲染）
+metrics      = "0.23"
+metrics-exporter-prometheus = { version = "0.15", default-features = false }
+
+# 序列化
+serde        = { version = "1", features = ["derive"] }
+serde_json   = "1"
+
+# 数据库 - SQLite/MySQL 双轨(feature 切换)
+# 这里只放与后端无关的公共 feature；具体后端(sqlite/mysql)由 oa-infra 的
+# `sqlite`/`mysql` feature 转发开启(见 crates/oa-infra/Cargo.toml [features])。
+# 借助 cargo feature 统一,任一成员开启 oa-infra/{sqlite,mysql} 即把对应 sqlx
+# backend 打开,全工作区共用。default-features=false 确保不默认带任何后端。
+sqlx         = { version = "0.7", default-features = false, features = ["runtime-tokio-rustls", "macros", "chrono", "uuid", "json", "migrate"] }
+
+# 安全
+jsonwebtoken = "9"
+argon2       = "0.5"
+rand         = "0.8"
+
+# 错误
+thiserror    = "1"
+anyhow       = "1"
+
+# 配置 / 日志
+config       = { version = "0.14", default-features = false, features = ["toml"] }
+dotenvy      = "0.15"
+tracing      = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter", "json"] }
+
+# 工具
+chrono       = { version = "0.4", features = ["serde"] }
+uuid         = { version = "1", features = ["v4", "v7", "serde"] }
+validator    = { version = "0.18", features = ["derive"] }
+reqwest      = { version = "0.12", default-features = false, features = ["rustls-tls", "json"] }
+
+# 测试
+mockall      = "0.12"
+
+[profile.release]
+opt-level    = 3
+lto          = "thin"
+codegen-units = 1
+strip        = true
+
+[profile.dev]
+opt-level    = 0
+debug        = true

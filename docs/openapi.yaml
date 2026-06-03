@@ -1,0 +1,1047 @@
+# OpenAPI 3.0：天行 OA · 公开 API 摘要（手写简版）
+# - 不涵盖 /internal/* （仅集群内，用 X-Internal-Token 鉴权）
+# - 实际生产用 utoipa 自动生成（后续规划）
+# - 口径：smoke 当前 245/0（含真机 MySQL 8.0 245/245）；对外品牌 v0.5
+# - 已补全（从 handler 反推，2026-06）：五业务模块 paths——
+#     /api/v1/asset/*  /api/v1/hr/*  /api/v1/doc/*  /api/v1/office/*  /api/v1/integ/*
+#   以及 biz typed 八端点 /api/v1/biz/{trips,seals,vehicles,entries,resignations,contracts,outdocs,supplies}
+#   说明：写端点均需 bearerAuth + RBAC 权限点（ensure_perm，注释中标注所需权限码）；
+#         列表/检索/统计端点只需登录。响应体一律是 ApiResponse 包装，data 形态见各端点描述（细粒度
+#         data schema 暂用通用 object，后续可按行结构体细化）。
+openapi: 3.0.3
+info:
+  title:   天行 OA API
+  version: "0.5.0"
+  description: |
+    Rust 主体（axum）对外 REST API。
+    所有 /api/v1/* 端点除 /healthz /livez /readyz /auth/login /admin/stats/stream
+    /integ/apps/verify-sign 外都需 Bearer JWT。
+    本文件为手写简版，已覆盖 asset/hr/doc/office/integ 五业务模块与 biz typed 八端点 paths。
+  contact:
+    name:  天行 OA 团队
+    email: oa@tianxing.example.com
+
+servers:
+  - url: http://127.0.0.1:8080
+    description: 本地 dev
+  - url: https://oa.example.com
+    description: 生产
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+  schemas:
+    ApiResponse:
+      type: object
+      properties:
+        code:    { type: integer, example: 0 }
+        message: { type: string,  example: "ok" }
+        data:    { description: 业务数据 }
+        timestamp: { type: integer, format: int64 }
+
+security:
+  - bearerAuth: []
+
+paths:
+
+  # ── 健康 / 鉴权 ──
+  /api/v1/healthz:
+    get:
+      summary: 基础健康
+      security: []
+      responses: { '200': { description: ok } }
+
+  /api/v1/livez:
+    get:
+      summary: K8s livenessProbe（无依赖）
+      security: []
+      responses: { '200': { description: alive } }
+
+  /api/v1/readyz:
+    get:
+      summary: K8s readinessProbe（含 db / flowService 组件 + latencyMs）
+      security: []
+      responses:
+        '200': { description: 全部依赖 ok }
+        '503': { description: 任一依赖 down }
+
+  /api/v1/auth/login:
+    post:
+      summary: 用户名密码登录 → accessToken / refreshToken
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [ username, password ]
+              properties:
+                username: { type: string }
+                password: { type: string }
+      responses:
+        '200': { description: 含 accessToken / user }
+        '401': { description: 用户名或密码错误 }
+
+  /api/v1/auth/me:
+    get:
+      summary: 当前用户信息
+      responses: { '200': { description: ok } }
+
+  # ── 用户 / 组织 ──
+  /api/v1/users:
+    get:
+      summary: 用户列表（分页 + 手机号脱敏）
+      parameters:
+        - { in: query, name: page,     schema: { type: integer } }
+        - { in: query, name: pageSize, schema: { type: integer } }
+      responses: { '200': { description: ok } }
+    post:
+      summary: 新建用户
+      responses: { '200': { description: ok } }
+
+  /api/v1/org/companies:
+    get: { summary: 公司列表, responses: { '200': { description: ok } } }
+  /api/v1/org/depts/tree:
+    get:
+      summary: 部门树
+      parameters: [ { in: query, name: companyId, schema: { type: integer } } ]
+      responses: { '200': { description: ok } }
+  /api/v1/org/roles:
+    get: { summary: 角色列表, responses: { '200': { description: ok } } }
+  /api/v1/org/permissions/tree:
+    get: { summary: 权限点树, responses: { '200': { description: ok } } }
+  /api/v1/org/me/perms:
+    get: { summary: 当前用户权限点, responses: { '200': { description: ok } } }
+
+  # ── 流程 ──
+  /api/v1/flow/definitions:
+    get:
+      summary: 流程定义列表（Java Flowable 已部署）
+      responses: { '200': { description: ok } }
+  /api/v1/flow/definitions/{key}:
+    get:
+      summary: 流程定义详情 + BPMN XML
+      parameters: [ { in: path, name: key, required: true, schema: { type: string } } ]
+      responses: { '200': { description: ok } }
+
+  /api/v1/flow/instances:
+    post:
+      summary: 发起流程实例
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [ processKey ]
+              properties:
+                processKey:  { type: string, example: leave }
+                businessKey: { type: string }
+                variables:   { type: object }
+      responses: { '200': { description: ok } }
+
+  /api/v1/flow/instances/search:
+    post:
+      summary: 实例搜索
+      responses: { '200': { description: ok } }
+  /api/v1/flow/instances/{id}:
+    get:
+      summary: 实例详情（含当前节点 / 历史变量）
+      parameters: [ { in: path, name: id, required: true, schema: { type: string } } ]
+      responses: { '200': { description: ok } }
+  /api/v1/flow/instances/{id}/history:
+    get: { summary: 实例历史活动, parameters: [ { in: path, name: id, required: true, schema: { type: string } } ], responses: { '200': { description: ok } } }
+  /api/v1/flow/instances/{id}/withdraw:
+    post: { summary: 撤回, parameters: [ { in: path, name: id, required: true, schema: { type: string } } ], responses: { '200': { description: ok } } }
+  /api/v1/flow/instances/{id}/terminate:
+    post: { summary: 终止, parameters: [ { in: path, name: id, required: true, schema: { type: string } } ], responses: { '200': { description: ok } } }
+
+  /api/v1/flow/tasks/search:
+    post: { summary: 任务搜索, responses: { '200': { description: ok } } }
+  /api/v1/flow/tasks/todo:
+    post: { summary: 我的待办（便捷端点，自动注入 candidateUser=me）, responses: { '200': { description: ok } } }
+  /api/v1/flow/tasks/{id}/approve:
+    post: { summary: 同意（fieldPerm 校验）, parameters: [ { in: path, name: id, required: true, schema: { type: string } } ], responses: { '200': { description: ok }, '400': { description: 字段越权 } } }
+  /api/v1/flow/tasks/{id}/reject:
+    post: { summary: 拒绝, parameters: [ { in: path, name: id, required: true, schema: { type: string } } ], responses: { '200': { description: ok } } }
+  /api/v1/flow/tasks/{id}/transfer:
+    post: { summary: 转办, parameters: [ { in: path, name: id, required: true, schema: { type: string } } ], responses: { '200': { description: ok } } }
+  /api/v1/flow/tasks/{id}/countersign:
+    post: { summary: 加签, parameters: [ { in: path, name: id, required: true, schema: { type: string } } ], responses: { '200': { description: ok } } }
+  /api/v1/flow/tasks/{id}/return:
+    post: { summary: 退回到指定节点, parameters: [ { in: path, name: id, required: true, schema: { type: string } } ], responses: { '200': { description: ok } } }
+
+  /api/v1/flow/delegates:
+    get:  { summary: 委托列表（mine / to-me / all）, responses: { '200': { description: ok } } }
+    post: { summary: 新增委托, responses: { '200': { description: ok } } }
+
+  /api/v1/flow/drafts:
+    get:  { summary: 流程草稿列表, responses: { '200': { description: ok } } }
+    post: { summary: 新建草稿, responses: { '200': { description: ok } } }
+  /api/v1/flow/drafts/{id}/publish:
+    post:
+      summary: 发布草稿到 Flowable
+      parameters: [ { in: path, name: id, required: true, schema: { type: integer } } ]
+      responses: { '200': { description: ok } }
+
+  /api/v1/flow/forms:
+    get:  { summary: 表单 schema 列表, responses: { '200': { description: ok } } }
+    post: { summary: 新建表单 schema（自动 +1 版本 + active 唯一）, responses: { '200': { description: ok } } }
+  /api/v1/flow/forms/active/{key}:
+    get:
+      summary: 取 formKey 的 active 版本
+      parameters: [ { in: path, name: key, required: true, schema: { type: string } } ]
+      responses: { '200': { description: ok } }
+
+  /api/v1/flow/dashboard:
+    get: { summary: 工作台聚合（4 KPI + 最近 5 待办）, responses: { '200': { description: ok } } }
+
+  /api/v1/flow/my-approved:
+    get: { summary: 我的已审批聚合, responses: { '200': { description: ok } } }
+
+  # ── 业务回写查询 ──
+  /api/v1/biz/leaves:
+    get:
+      summary: 我的请假记录（mine / all）
+      parameters:
+        - { in: query, name: scope, schema: { type: string, enum: [ mine, all ] } }
+      responses: { '200': { description: ok } }
+  /api/v1/biz/expenses:
+    get: { summary: 我的报销, responses: { '200': { description: ok } } }
+  /api/v1/biz/overtimes:
+    get: { summary: 我的加班, responses: { '200': { description: ok } } }
+  /api/v1/biz/records:
+    get:
+      summary: 通用业务记录（其他 8 条 Top-10 流程）
+      parameters:
+        - { in: query, name: scope, schema: { type: string, enum: [ mine, all ] } }
+        - { in: query, name: processKey, schema: { type: string } }
+      responses: { '200': { description: ok } }
+
+  # ── 数据报表 + 大屏 ──
+  /api/v1/admin/stats:
+    get: { summary: 多维聚合统计（W9 数据报表）, responses: { '200': { description: ok } } }
+  /api/v1/admin/stats/stream:
+    get:
+      summary: 大屏 SSE 推送（每 5s push event=stats）
+      security: []
+      parameters:
+        - { in: query, name: token, required: true, schema: { type: string }, description: JWT（EventSource 不支持 Authorization 头） }
+      responses:
+        '200': { description: SSE 流（text/event-stream） }
+        '401': { description: token 缺失或无效 }
+  /api/v1/admin/stats/trend:
+    get:
+      summary: 流程发起/完成按天趋势（工作台折线图，后端补零连续序列）
+      parameters:
+        - { in: query, name: days, schema: { type: integer, enum: [ 7, 30, 90 ], default: 30 }, description: 天数窗口 }
+      responses: { '200': { description: 'ok（data 为 [{date,started,completed}]）' } }
+
+  # ── 顶栏天气（open-meteo 代理，带缓存与降级）──
+  /api/v1/weather/current:
+    get: { summary: 当前天气（open-meteo 代理，外网不可达时降级）, responses: { '200': { description: 'ok（data: city/temperature/text/code/updatedAt）' } } }
+
+  # ════════════════════════════════════════════════════════════════
+  # 资产管理模块 /api/v1/asset/*（oa-asset，需求 §3.8）
+  #   列表/检索/详情/时间线/统计/预警只需登录；写操作需对应权限点。
+  # ════════════════════════════════════════════════════════════════
+  /api/v1/asset/categories:
+    get:
+      tags: [ asset ]
+      summary: 资产分类列表
+      responses: { '200': { description: ok, content: { application/json: { schema: { $ref: '#/components/schemas/ApiResponse' } } } } }
+    post:
+      tags: [ asset ]
+      summary: 新建资产分类（需 asset.category.write）
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [ name, code ]
+              properties:
+                parentId:   { type: integer }
+                name:       { type: string }
+                code:       { type: string }
+                isLowvalue: { type: integer, description: 是否低值易耗 0/1 }
+                sortNo:     { type: integer }
+      responses: { '200': { description: 含新建 id, content: { application/json: { schema: { $ref: '#/components/schemas/ApiResponse' } } } } }
+
+  /api/v1/asset/assets/search:
+    post:
+      tags: [ asset ]
+      summary: 资产台账分页检索（关键词匹配 assetNo/name/sn）
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                keyword:    { type: string }
+                status:     { type: string, description: idle/in_use/borrowed/repair/scrapped/lost }
+                categoryId: { type: integer }
+                deptId:     { type: integer }
+                pageNo:     { type: integer, default: 1 }
+                pageSize:   { type: integer, default: 20, description: 1..200 }
+      responses: { '200': { description: 分页 PageResult<Asset>, content: { application/json: { schema: { $ref: '#/components/schemas/ApiResponse' } } } } }
+
+  /api/v1/asset/assets:
+    post:
+      tags: [ asset ]
+      summary: 新建资产（需 asset.create；assetNo 唯一）
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [ assetNo, name ]
+              properties:
+                assetNo:        { type: string }
+                name:           { type: string }
+                categoryId:     { type: integer }
+                categoryName:   { type: string }
+                spec:           { type: string }
+                brand:          { type: string }
+                model:          { type: string }
+                sn:             { type: string }
+                vendor:         { type: string }
+                purchaseDate:   { type: string }
+                price:          { type: number }
+                companyId:      { type: integer }
+                deptId:         { type: integer }
+                deptName:       { type: string }
+                userId:         { type: integer }
+                userName:       { type: string }
+                location:       { type: string }
+                warrantyUntil:  { type: string }
+                nextMaintainAt: { type: string }
+                remark:         { type: string }
+      responses: { '200': { description: 含新建 id, content: { application/json: { schema: { $ref: '#/components/schemas/ApiResponse' } } } } }
+
+  /api/v1/asset/assets/{id}:
+    get:
+      tags: [ asset ]
+      summary: 资产详情
+      parameters: [ { in: path, name: id, required: true, schema: { type: integer } } ]
+      responses: { '200': { description: ok, content: { application/json: { schema: { $ref: '#/components/schemas/ApiResponse' } } } } }
+    put:
+      tags: [ asset ]
+      summary: 更新资产（需 asset.update；请求体同新建，assetNo 不可改）
+      parameters: [ { in: path, name: id, required: true, schema: { type: integer } } ]
+      responses: { '200': { description: ok, content: { application/json: { schema: { $ref: '#/components/schemas/ApiResponse' } } } } }
+    delete:
+      tags: [ asset ]
+      summary: 删除资产（软删，需 asset.delete；已有流转记录则拒绝）
+      parameters: [ { in: path, name: id, required: true, schema: { type: integer } } ]
+      responses: { '200': { description: ok, content: { application/json: { schema: { $ref: '#/components/schemas/ApiResponse' } } } } }
+
+  /api/v1/asset/assets/{id}/transfer:
+    post:
+      tags: [ asset ]
+      summary: 资产流转/状态机（需 asset.transfer）
+      description: action ∈ claim 领用 / return 归还 / transfer 调拨 / borrow 借用 / repair 维修 / scrap 报废；写流转记录并更新台账状态与归属。
+      parameters: [ { in: path, name: id, required: true, schema: { type: integer } } ]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [ action ]
+              properties:
+                action:     { type: string, enum: [ claim, return, transfer, borrow, repair, scrap ] }
+                toDeptId:   { type: integer }
+                toDeptName: { type: string }
+                toUserId:   { type: integer }
+                toUserName: { type: string }
+                remark:     { type: string }
+      responses: { '200': { description: 含 status（新状态）, content: { application/json: { schema: { $ref: '#/components/schemas/ApiResponse' } } } } }
+
+  /api/v1/asset/assets/{id}/timeline:
+    get:
+      tags: [ asset ]
+      summary: 资产流转时间线（按时间倒序）
+      parameters: [ { in: path, name: id, required: true, schema: { type: integer } } ]
+      responses: { '200': { description: Transfer 列表, content: { application/json: { schema: { $ref: '#/components/schemas/ApiResponse' } } } } }
+
+  /api/v1/asset/stats:
+    get:
+      tags: [ asset ]
+      summary: 资产统计（total/totalValue/byStatus/byCategory）
+      responses: { '200': { description: ok, content: { application/json: { schema: { $ref: '#/components/schemas/ApiResponse' } } } } }
+
+  /api/v1/asset/alerts:
+    get:
+      tags: [ asset ]
+      summary: 资产预警（闲置≥90 天 idleOver90d + 保修 7 天内到期 warrantyExpiring）
+      responses: { '200': { description: ok, content: { application/json: { schema: { $ref: '#/components/schemas/ApiResponse' } } } } }
+
+  # ════════════════════════════════════════════════════════════════
+  # 人事协同模块 /api/v1/hr/*（oa-hr，需求 §3.7）
+  #   员工列表脱敏身份证（保留前 6 后 4）；写操作需对应权限点。
+  # ════════════════════════════════════════════════════════════════
+  /api/v1/hr/employees/search:
+    post:
+      tags: [ hr ]
+      summary: 员工档案分页检索（关键词匹配 empNo/realName/phone；身份证脱敏）
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                keyword:  { type: string }
+                status:   { type: string, description: active/leave/resigned 等 }
+                deptId:   { type: integer }
+                pageNo:   { type: integer, default: 1 }
+                pageSize: { type: integer, default: 20, description: 1..200 }
+      responses: { '200': { description: 分页 PageResult<Employee>, content: { application/json: { schema: { $ref: '#/components/schemas/ApiResponse' } } } } }
+
+  /api/v1/hr/employees:
+    post:
+      tags: [ hr ]
+      summary: 新建员工（需 hr.employee.create；empNo 唯一）
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [ empNo, realName ]
+              properties:
+                userId:           { type: integer }
+                empNo:            { type: string }
+                realName:         { type: string }
+                gender:           { type: integer }
+                idCard:           { type: string }
+                birthDate:        { type: string }
+                phone:            { type: string }
+                email:            { type: string }
+                education:        { type: string }
+                school:           { type: string }
+                major:            { type: string }
+                deptId:           { type: integer }
+                deptName:         { type: string }
+                position:         { type: string }
+                hireDate:         { type: string }
+                regularDate:      { type: string }
+                emergencyContact: { type: string }
+                address:          { type: string }
+                remark:           { type: string }
+      responses: { '200': { description: 含新建 id, content: { application/json: { schema: { $ref: '#/components/schemas/ApiResponse' } } } } }
+
+  /api/v1/hr/employees/{id}:
+    get:
+      tags: [ hr ]
+      summary: 员工详情（身份证脱敏）
+      parameters: [ { in: path, name: id, required: true, schema: { type: integer } } ]
+      responses: { '200': { description: ok, content: { application/json: { schema: { $ref: '#/components/schemas/ApiResponse' } } } } }
+    put:
+      tags: [ hr ]
+      summary: 更新员工（需 hr.employee.update；请求体同新建，empNo 不可改）
+      parameters: [ { in: path, name: id, required: true, schema: { type: integer } } ]
+      responses: { '200': { description: ok, content: { application/json: { schema: { $ref: '#/components/schemas/ApiResponse' } } } } }
+    delete:
+      tags: [ hr ]
+      summary: 删除员工（软删，需 hr.employee.delete）
+      parameters: [ { in: path, name: id, required: true, schema: { type: integer } } ]
+      responses: { '200': { description: ok, content: { application/json: { schema: { $ref: '#/components/schemas/ApiResponse' } } } } }
+
+  /api/v1/hr/contracts:
+    get:
+      tags: [ hr ]
+      summary: 合同列表（可选按 employeeId 过滤）
+      parameters: [ { in: query, name: employeeId, schema: { type: integer } } ]
+      responses: { '200': { description: ok, content: { application/json: { schema: { $ref: '#/components/schemas/ApiResponse' } } } } }
+    post:
+      tags: [ hr ]
+      summary: 新建合同（需 hr.contract.write）
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [ employeeId, contractNo ]
+              properties:
+                employeeId: { type: integer }
+                empName:    { type: string }
+                contractNo: { type: string }
+                type:       { type: string, default: labor }
+                startDate:  { type: string }
+                endDate:    { type: string }
+                status:     { type: string, default: active }
+                remark:     { type: string }
+      responses: { '200': { description: 含新建 id, content: { application/json: { schema: { $ref: '#/components/schemas/ApiResponse' } } } } }
+
+  /api/v1/hr/contracts/expiring:
+    get:
+      tags: [ hr ]
+      summary: 即将到期合同（90 天内到期且生效中）
+      responses: { '200': { description: ok, content: { application/json: { schema: { $ref: '#/components/schemas/ApiResponse' } } } } }
+
+  /api/v1/hr/contracts/{id}:
+    put:
+      tags: [ hr ]
+      summary: 更新合同（需 hr.contract.write）
+      parameters: [ { in: path, name: id, required: true, schema: { type: integer } } ]
+      responses: { '200': { description: ok, content: { application/json: { schema: { $ref: '#/components/schemas/ApiResponse' } } } } }
+    delete:
+      tags: [ hr ]
+      summary: 删除合同（硬删，需 hr.contract.write）
+      parameters: [ { in: path, name: id, required: true, schema: { type: integer } } ]
+      responses: { '200': { description: ok, content: { application/json: { schema: { $ref: '#/components/schemas/ApiResponse' } } } } }
+
+  /api/v1/hr/trainings:
+    get:
+      tags: [ hr ]
+      summary: 培训计划列表
+      responses: { '200': { description: ok, content: { application/json: { schema: { $ref: '#/components/schemas/ApiResponse' } } } } }
+    post:
+      tags: [ hr ]
+      summary: 新建培训（需 hr.training.write）
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [ name ]
+              properties:
+                name:      { type: string }
+                category:  { type: string }
+                trainDate: { type: string }
+                trainer:   { type: string }
+                status:    { type: string, default: planned }
+                remark:    { type: string }
+      responses: { '200': { description: 含新建 id, content: { application/json: { schema: { $ref: '#/components/schemas/ApiResponse' } } } } }
+
+  /api/v1/hr/trainings/{id}:
+    put:
+      tags: [ hr ]
+      summary: 更新培训（需 hr.training.write）
+      parameters: [ { in: path, name: id, required: true, schema: { type: integer } } ]
+      responses: { '200': { description: ok, content: { application/json: { schema: { $ref: '#/components/schemas/ApiResponse' } } } } }
+    delete:
+      tags: [ hr ]
+      summary: 删除培训（硬删，需 hr.training.write）
+      parameters: [ { in: path, name: id, required: true, schema: { type: integer } } ]
+      responses: { '200': { description: ok, content: { application/json: { schema: { $ref: '#/components/schemas/ApiResponse' } } } } }
+
+  /api/v1/hr/rewards:
+    get:
+      tags: [ hr ]
+      summary: 奖惩记录列表（可选按 employeeId 过滤）
+      parameters: [ { in: query, name: employeeId, schema: { type: integer } } ]
+      responses: { '200': { description: ok, content: { application/json: { schema: { $ref: '#/components/schemas/ApiResponse' } } } } }
+    post:
+      tags: [ hr ]
+      summary: 新建奖惩（需 hr.reward.write）
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [ employeeId, title ]
+              properties:
+                employeeId: { type: integer }
+                empName:    { type: string }
+                type:       { type: string, default: reward, description: reward 奖励 / punish 处罚 }
+                title:      { type: string }
+                reason:     { type: string }
+                amount:     { type: number }
+                rewardDate: { type: string }
+                remark:     { type: string }
+      responses: { '200': { description: 含新建 id, content: { application/json: { schema: { $ref: '#/components/schemas/ApiResponse' } } } } }
+
+  /api/v1/hr/rewards/{id}:
+    delete:
+      tags: [ hr ]
+      summary: 删除奖惩（硬删，需 hr.reward.write）
+      parameters: [ { in: path, name: id, required: true, schema: { type: integer } } ]
+      responses: { '200': { description: ok, content: { application/json: { schema: { $ref: '#/components/schemas/ApiResponse' } } } } }
+
+  /api/v1/hr/stats:
+    get:
+      tags: [ hr ]
+      summary: 人事统计（empTotal/active/contractExpiring/rewards/trainings）
+      responses: { '200': { description: ok, content: { application/json: { schema: { $ref: '#/components/schemas/ApiResponse' } } } } }
+
+  # ════════════════════════════════════════════════════════════════
+  # 公文管理模块 /api/v1/doc/*（oa-doc，需求 §3.5）
+  #   发文文号自动生成（天行发〔2026〕NNN号）；收文督办；写操作需对应权限点。
+  # ════════════════════════════════════════════════════════════════
+  /api/v1/doc/outgoing/search:
+    post:
+      tags: [ doc ]
+      summary: 发文分页检索（关键词匹配 docNo/title）
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                keyword:  { type: string }
+                status:   { type: string, description: draft/issued 等 }
+                pageNo:   { type: integer, default: 1 }
+                pageSize: { type: integer, default: 20, description: 1..200 }
+      responses: { '200': { description: 分页 PageResult<Outgoing>, content: { application/json: { schema: { $ref: '#/components/schemas/ApiResponse' } } } } }
+
+  /api/v1/doc/outgoing:
+    post:
+      tags: [ doc ]
+      summary: 拟稿发文（需 doc.outgoing.write；docNo 留空则自动生成）
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [ title ]
+              properties:
+                docNo:    { type: string, description: 留空自动生成 天行发〔2026〕NNN号 }
+                title:    { type: string }
+                category: { type: string }
+                urgency:  { type: string, default: normal }
+                content:  { type: string }
+                deptName: { type: string }
+                remark:   { type: string }
+      responses: { '200': { description: 含 id 与 docNo, content: { application/json: { schema: { $ref: '#/components/schemas/ApiResponse' } } } } }
+
+  /api/v1/doc/outgoing/{id}:
+    get:
+      tags: [ doc ]
+      summary: 发文详情
+      parameters: [ { in: path, name: id, required: true, schema: { type: integer } } ]
+      responses: { '200': { description: ok, content: { application/json: { schema: { $ref: '#/components/schemas/ApiResponse' } } } } }
+    put:
+      tags: [ doc ]
+      summary: 更新发文（需 doc.outgoing.write）
+      parameters: [ { in: path, name: id, required: true, schema: { type: integer } } ]
+      responses: { '200': { description: ok, content: { application/json: { schema: { $ref: '#/components/schemas/ApiResponse' } } } } }
+    delete:
+      tags: [ doc ]
+      summary: 删除发文（软删，需 doc.outgoing.write）
+      parameters: [ { in: path, name: id, required: true, schema: { type: integer } } ]
+      responses: { '200': { description: ok, content: { application/json: { schema: { $ref: '#/components/schemas/ApiResponse' } } } } }
+
+  /api/v1/doc/outgoing/{id}/issue:
+    post:
+      tags: [ doc ]
+      summary: 签发发文（status→issued，记签发日期；需 doc.outgoing.issue）
+      parameters: [ { in: path, name: id, required: true, schema: { type: integer } } ]
+      responses: { '200': { description: 含 status=issued, content: { application/json: { schema: { $ref: '#/components/schemas/ApiResponse' } } } } }
+
+  /api/v1/doc/incoming:
+    get:
+      tags: [ doc ]
+      summary: 收文列表（最近 500 条）
+      responses: { '200': { description: ok, content: { application/json: { schema: { $ref: '#/components/schemas/ApiResponse' } } } } }
+    post:
+      tags: [ doc ]
+      summary: 收文登记（需 doc.incoming.write）
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [ title ]
+              properties:
+                docNo:        { type: string }
+                title:        { type: string }
+                source:       { type: string }
+                urgency:      { type: string, default: normal }
+                receivedDate: { type: string }
+                handlerName:  { type: string }
+                dueDate:      { type: string }
+                remark:       { type: string }
+      responses: { '200': { description: 含新建 id, content: { application/json: { schema: { $ref: '#/components/schemas/ApiResponse' } } } } }
+
+  /api/v1/doc/incoming/pending:
+    get:
+      tags: [ doc ]
+      summary: 督办（未办结收文 registered/handling，按截止日排序）
+      responses: { '200': { description: ok, content: { application/json: { schema: { $ref: '#/components/schemas/ApiResponse' } } } } }
+
+  /api/v1/doc/incoming/{id}:
+    put:
+      tags: [ doc ]
+      summary: 更新收文（需 doc.incoming.write）
+      parameters: [ { in: path, name: id, required: true, schema: { type: integer } } ]
+      responses: { '200': { description: ok, content: { application/json: { schema: { $ref: '#/components/schemas/ApiResponse' } } } } }
+    delete:
+      tags: [ doc ]
+      summary: 删除收文（软删，需 doc.incoming.write）
+      parameters: [ { in: path, name: id, required: true, schema: { type: integer } } ]
+      responses: { '200': { description: ok, content: { application/json: { schema: { $ref: '#/components/schemas/ApiResponse' } } } } }
+
+  /api/v1/doc/incoming/{id}/complete:
+    post:
+      tags: [ doc ]
+      summary: 办结收文（status→done；需 doc.incoming.complete）
+      parameters: [ { in: path, name: id, required: true, schema: { type: integer } } ]
+      responses: { '200': { description: 含 status=done, content: { application/json: { schema: { $ref: '#/components/schemas/ApiResponse' } } } } }
+
+  /api/v1/doc/stats:
+    get:
+      tags: [ doc ]
+      summary: 公文统计（outgoingTotal/issued/incomingTotal/pending）
+      responses: { '200': { description: ok, content: { application/json: { schema: { $ref: '#/components/schemas/ApiResponse' } } } } }
+
+  # ════════════════════════════════════════════════════════════════
+  # 行政办公模块 /api/v1/office/*（oa-admin，需求 §3.6；避开 /admin）
+  #   会议预约含时间冲突检测；办公用品申领含库存扣减 + 低库存预警。
+  # ════════════════════════════════════════════════════════════════
+  /api/v1/office/rooms:
+    get:
+      tags: [ office ]
+      summary: 会议室列表
+      responses: { '200': { description: ok, content: { application/json: { schema: { $ref: '#/components/schemas/ApiResponse' } } } } }
+    post:
+      tags: [ office ]
+      summary: 新建会议室（需 office.room.write）
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [ name ]
+              properties:
+                name:     { type: string }
+                location: { type: string }
+                capacity: { type: integer }
+      responses: { '200': { description: 含新建 id, content: { application/json: { schema: { $ref: '#/components/schemas/ApiResponse' } } } } }
+
+  /api/v1/office/meetings:
+    get:
+      tags: [ office ]
+      summary: 会议列表（可选按 roomId 过滤）
+      parameters: [ { in: query, name: roomId, schema: { type: integer } } ]
+      responses: { '200': { description: ok, content: { application/json: { schema: { $ref: '#/components/schemas/ApiResponse' } } } } }
+    post:
+      tags: [ office ]
+      summary: 预约会议（需 office.meeting.write；同会议室时间区间冲突则拒绝）
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [ roomId, title, startTime, endTime ]
+              properties:
+                roomId:    { type: integer }
+                roomName:  { type: string }
+                title:     { type: string }
+                startTime: { type: string }
+                endTime:   { type: string }
+                remark:    { type: string }
+      responses: { '200': { description: 含新建 id；时间冲突返回业务 code, content: { application/json: { schema: { $ref: '#/components/schemas/ApiResponse' } } } } }
+
+  /api/v1/office/meetings/{id}/cancel:
+    post:
+      tags: [ office ]
+      summary: 取消会议（status→cancelled；需 office.meeting.write）
+      parameters: [ { in: path, name: id, required: true, schema: { type: integer } } ]
+      responses: { '200': { description: ok, content: { application/json: { schema: { $ref: '#/components/schemas/ApiResponse' } } } } }
+
+  /api/v1/office/supplies:
+    get:
+      tags: [ office ]
+      summary: 办公用品列表
+      responses: { '200': { description: ok, content: { application/json: { schema: { $ref: '#/components/schemas/ApiResponse' } } } } }
+    post:
+      tags: [ office ]
+      summary: 新建用品（需 office.supply.write；sku 唯一）
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [ sku, name ]
+              properties:
+                sku:          { type: string }
+                name:         { type: string }
+                category:     { type: string }
+                unit:         { type: string, default: 个 }
+                stock:        { type: integer }
+                lowThreshold: { type: integer, default: 10 }
+      responses: { '200': { description: 含新建 id, content: { application/json: { schema: { $ref: '#/components/schemas/ApiResponse' } } } } }
+
+  /api/v1/office/supplies/low:
+    get:
+      tags: [ office ]
+      summary: 低库存用品预警（stock ≤ lowThreshold）
+      responses: { '200': { description: ok, content: { application/json: { schema: { $ref: '#/components/schemas/ApiResponse' } } } } }
+
+  /api/v1/office/supplies/{id}/claim:
+    post:
+      tags: [ office ]
+      summary: 申领用品（需 office.supply.write；事务内扣库存 + 写申领记录）
+      parameters: [ { in: path, name: id, required: true, schema: { type: integer } } ]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [ qty ]
+              properties:
+                qty:    { type: integer, description: 须 > 0 且不超过库存 }
+                remark: { type: string }
+      responses: { '200': { description: 含 remaining/lowStock；库存不足返回业务 code, content: { application/json: { schema: { $ref: '#/components/schemas/ApiResponse' } } } } }
+
+  /api/v1/office/stats:
+    get:
+      tags: [ office ]
+      summary: 行政统计（rooms/bookedMeetings/supplies/lowStock）
+      responses: { '200': { description: ok, content: { application/json: { schema: { $ref: '#/components/schemas/ApiResponse' } } } } }
+
+  # ════════════════════════════════════════════════════════════════
+  # 集成对接模块 /api/v1/integ/*（oa-integ，需求 §3.10）
+  #   开放 API（AppKey/Secret + sha256 签名 + 防重放）、Webhook、多通道通知、SSO 绑定/免登。
+  #   注意：/integ/apps/verify-sign 为开放签名校验，security: []（不需 Bearer）；其余均需登录。
+  # ════════════════════════════════════════════════════════════════
+  /api/v1/integ/apps:
+    get:
+      tags: [ integ ]
+      summary: 开放应用列表（不回显 appSecret）
+      responses: { '200': { description: ok, content: { application/json: { schema: { $ref: '#/components/schemas/ApiResponse' } } } } }
+    post:
+      tags: [ integ ]
+      summary: 创建开放应用（需 integ.app.write；appSecret 仅此次返回）
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [ name ]
+              properties:
+                name:   { type: string }
+                remark: { type: string }
+      responses: { '200': { description: 含 appKey 与一次性 appSecret, content: { application/json: { schema: { $ref: '#/components/schemas/ApiResponse' } } } } }
+
+  /api/v1/integ/apps/{id}:
+    delete:
+      tags: [ integ ]
+      summary: 删除开放应用（需 integ.app.write）
+      parameters: [ { in: path, name: id, required: true, schema: { type: integer } } ]
+      responses: { '200': { description: ok, content: { application/json: { schema: { $ref: '#/components/schemas/ApiResponse' } } } } }
+
+  /api/v1/integ/apps/verify-sign:
+    post:
+      tags: [ integ ]
+      summary: 开放 API 签名校验（公开端点，不需 Bearer）
+      description: |
+        sign = sha256(appKey + timestamp + appSecret)。timestamp 须在 ±5min 新鲜度窗口内；
+        nonce 一次性（防重放，重复即拒绝）。校验通过则调用计量 +1。
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [ appKey, timestamp, nonce, sign ]
+              properties:
+                appKey:    { type: string }
+                timestamp: { type: string, description: Unix 秒 }
+                nonce:     { type: string, description: 一次性随机串 }
+                sign:      { type: string, description: sha256 十六进制 }
+      responses: { '200': { description: 含 verified/callCount；失败返回业务 code, content: { application/json: { schema: { $ref: '#/components/schemas/ApiResponse' } } } } }
+
+  /api/v1/integ/webhooks:
+    get:
+      tags: [ integ ]
+      summary: Webhook 订阅列表
+      responses: { '200': { description: ok, content: { application/json: { schema: { $ref: '#/components/schemas/ApiResponse' } } } } }
+    post:
+      tags: [ integ ]
+      summary: 新建 Webhook（需 integ.webhook.write）
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [ name, url, event ]
+              properties:
+                name:    { type: string }
+                url:     { type: string }
+                event:   { type: string }
+                enabled: { type: integer, default: 1 }
+      responses: { '200': { description: 含新建 id, content: { application/json: { schema: { $ref: '#/components/schemas/ApiResponse' } } } } }
+
+  /api/v1/integ/webhooks/{id}:
+    put:
+      tags: [ integ ]
+      summary: 切换 Webhook 启停（enabled 取反；需 integ.webhook.write）
+      parameters: [ { in: path, name: id, required: true, schema: { type: integer } } ]
+      responses: { '200': { description: ok, content: { application/json: { schema: { $ref: '#/components/schemas/ApiResponse' } } } } }
+    delete:
+      tags: [ integ ]
+      summary: 删除 Webhook（需 integ.webhook.write）
+      parameters: [ { in: path, name: id, required: true, schema: { type: integer } } ]
+      responses: { '200': { description: ok, content: { application/json: { schema: { $ref: '#/components/schemas/ApiResponse' } } } } }
+
+  /api/v1/integ/notify:
+    post:
+      tags: [ integ ]
+      summary: 发送多通道通知（mock 落流水；需 integ.notify.send）
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [ channel, target ]
+              properties:
+                channel: { type: string, enum: [ sms, email, wecom, dingtalk ] }
+                target:  { type: string }
+                title:   { type: string }
+                content: { type: string }
+      responses: { '200': { description: 含 id/status=sent, content: { application/json: { schema: { $ref: '#/components/schemas/ApiResponse' } } } } }
+
+  /api/v1/integ/notify-logs:
+    get:
+      tags: [ integ ]
+      summary: 通知发送流水（最近 200 条）
+      responses: { '200': { description: ok, content: { application/json: { schema: { $ref: '#/components/schemas/ApiResponse' } } } } }
+
+  /api/v1/integ/sso/bindings:
+    get:
+      tags: [ integ ]
+      summary: SSO 账号绑定列表
+      responses: { '200': { description: ok, content: { application/json: { schema: { $ref: '#/components/schemas/ApiResponse' } } } } }
+    post:
+      tags: [ integ ]
+      summary: 新建 SSO 绑定（需 integ.sso.write）
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [ provider, externalId, userId ]
+              properties:
+                provider:   { type: string, description: wecom/dingtalk 等 }
+                externalId: { type: string, description: 第三方平台 userid }
+                userId:     { type: integer }
+                userName:   { type: string }
+      responses: { '200': { description: 含新建 id, content: { application/json: { schema: { $ref: '#/components/schemas/ApiResponse' } } } } }
+
+  /api/v1/integ/sso/bindings/{id}:
+    delete:
+      tags: [ integ ]
+      summary: 删除 SSO 绑定（需 integ.sso.write）
+      parameters: [ { in: path, name: id, required: true, schema: { type: integer } } ]
+      responses: { '200': { description: ok, content: { application/json: { schema: { $ref: '#/components/schemas/ApiResponse' } } } } }
+
+  /api/v1/integ/sso/resolve:
+    post:
+      tags: [ integ ]
+      summary: SSO 免登解析（第三方 userid → OA 用户；需登录）
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [ provider, externalId ]
+              properties:
+                provider:   { type: string }
+                externalId: { type: string }
+      responses: { '200': { description: 含 userId/userName/provider；未绑定返回业务 code, content: { application/json: { schema: { $ref: '#/components/schemas/ApiResponse' } } } } }
+
+  /api/v1/integ/stats:
+    get:
+      tags: [ integ ]
+      summary: 集成统计（apps/webhooks/notifies/ssoBindings）
+      responses: { '200': { description: ok, content: { application/json: { schema: { $ref: '#/components/schemas/ApiResponse' } } } } }
+
+  # ════════════════════════════════════════════════════════════════
+  # biz typed 八端点 /api/v1/biz/*（oa-web biz_specialized）
+  #   8 条 Top-10 流程的 typed 专用查询：flow.approved 时由 outbox_consumer 写入各 biz_*_record 表。
+  #   公共 query：scope（mine 默认 / all）、limit（默认 50，1..500）。data = 各记录数组。
+  # ════════════════════════════════════════════════════════════════
+  /api/v1/biz/trips:
+    get:
+      tags: [ biz ]
+      summary: 出差申请记录（已审批）
+      parameters:
+        - { in: query, name: scope, schema: { type: string, enum: [ mine, all ], default: mine } }
+        - { in: query, name: limit, schema: { type: integer, default: 50, description: 1..500 } }
+      responses: { '200': { description: Trip 列表（destination/startDate/endDate/abroad/reason）, content: { application/json: { schema: { $ref: '#/components/schemas/ApiResponse' } } } } }
+
+  /api/v1/biz/seals:
+    get:
+      tags: [ biz ]
+      summary: 用印申请记录（已审批）
+      parameters:
+        - { in: query, name: scope, schema: { type: string, enum: [ mine, all ], default: mine } }
+        - { in: query, name: limit, schema: { type: integer, default: 50, description: 1..500 } }
+      responses: { '200': { description: Seal 列表（sealType/fileName/copies/reason）, content: { application/json: { schema: { $ref: '#/components/schemas/ApiResponse' } } } } }
+
+  /api/v1/biz/vehicles:
+    get:
+      tags: [ biz ]
+      summary: 用车申请记录（已审批）
+      parameters:
+        - { in: query, name: scope, schema: { type: string, enum: [ mine, all ], default: mine } }
+        - { in: query, name: limit, schema: { type: integer, default: 50, description: 1..500 } }
+      responses: { '200': { description: Vehicle 列表（useDate/destination/passengers/reason）, content: { application/json: { schema: { $ref: '#/components/schemas/ApiResponse' } } } } }
+
+  /api/v1/biz/entries:
+    get:
+      tags: [ biz ]
+      summary: 入职申请记录（已审批）
+      parameters:
+        - { in: query, name: scope, schema: { type: string, enum: [ mine, all ], default: mine } }
+        - { in: query, name: limit, schema: { type: integer, default: 50, description: 1..500 } }
+      responses: { '200': { description: Entry 列表（candidateName/dept/position/entryDate）, content: { application/json: { schema: { $ref: '#/components/schemas/ApiResponse' } } } } }
+
+  /api/v1/biz/resignations:
+    get:
+      tags: [ biz ]
+      summary: 离职申请记录（已审批）
+      parameters:
+        - { in: query, name: scope, schema: { type: string, enum: [ mine, all ], default: mine } }
+        - { in: query, name: limit, schema: { type: integer, default: 50, description: 1..500 } }
+      responses: { '200': { description: Resignation 列表（lastDate/reason/handover）, content: { application/json: { schema: { $ref: '#/components/schemas/ApiResponse' } } } } }
+
+  /api/v1/biz/contracts:
+    get:
+      tags: [ biz ]
+      summary: 合同审批记录（已审批；区别于 /hr/contracts 台账）
+      parameters:
+        - { in: query, name: scope, schema: { type: string, enum: [ mine, all ], default: mine } }
+        - { in: query, name: limit, schema: { type: integer, default: 50, description: 1..500 } }
+      responses: { '200': { description: Contract 列表（contractName/party/amount/startDate/endDate）, content: { application/json: { schema: { $ref: '#/components/schemas/ApiResponse' } } } } }
+
+  /api/v1/biz/outdocs:
+    get:
+      tags: [ biz ]
+      summary: 发文审批记录（已审批；区别于 /doc/outgoing 台账）
+      parameters:
+        - { in: query, name: scope, schema: { type: string, enum: [ mine, all ], default: mine } }
+        - { in: query, name: limit, schema: { type: integer, default: 50, description: 1..500 } }
+      responses: { '200': { description: Outdoc 列表（title/docType/content）, content: { application/json: { schema: { $ref: '#/components/schemas/ApiResponse' } } } } }
+
+  /api/v1/biz/supplies:
+    get:
+      tags: [ biz ]
+      summary: 用品申领审批记录（已审批；区别于 /office/supplies 库存）
+      parameters:
+        - { in: query, name: scope, schema: { type: string, enum: [ mine, all ], default: mine } }
+        - { in: query, name: limit, schema: { type: integer, default: 50, description: 1..500 } }
+      responses: { '200': { description: Supply 列表（itemName/qty/reason）, content: { application/json: { schema: { $ref: '#/components/schemas/ApiResponse' } } } } }

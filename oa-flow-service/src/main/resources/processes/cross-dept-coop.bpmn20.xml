@@ -1,0 +1,79 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<definitions xmlns="http://www.omg.org/spec/BPMN/20100524/MODEL"
+             xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+             xmlns:flowable="http://flowable.org/bpmn"
+             targetNamespace="http://tianxing-oa.com/processes" xmlns:bpmndi="http://www.omg.org/spec/BPMN/20100524/DI" xmlns:omgdc="http://www.omg.org/spec/DD/20100524/DC" xmlns:omgdi="http://www.omg.org/spec/DD/20100524/DI">
+
+  <process id="cross-dept-coop" name="跨部门协作" isExecutable="true">
+    <documentation>跨部门协作申请：并行网关 fork → 双方部门负责人【并行会签】→ join → 结束。
+      演示流程引擎并行网关（parallelGateway）能力（item7）。</documentation>
+
+    <startEvent id="start" name="发起协作" flowable:initiator="applicantUsername"/>
+    <sequenceFlow id="f0" sourceRef="start" targetRef="fork"/>
+
+    <!-- 并行 fork：同时激活两条审批支线 -->
+    <parallelGateway id="fork" name="并行分发"/>
+    <sequenceFlow id="f1" sourceRef="fork" targetRef="approval_src_dept"/>
+    <sequenceFlow id="f2" sourceRef="fork" targetRef="approval_dst_dept"/>
+
+    <userTask id="approval_src_dept" name="发起方部门负责人审批"
+              flowable:assignee="${candidate.deptLeader(applicantId)}"/>
+    <sequenceFlow id="f3" sourceRef="approval_src_dept" targetRef="join"/>
+
+    <userTask id="approval_dst_dept" name="协作方部门负责人审批"
+              flowable:candidateUsers="${candidate.role('org_admin')}"/>
+    <sequenceFlow id="f4" sourceRef="approval_dst_dept" targetRef="join"/>
+
+    <!-- 并行 join：两支线均完成后才继续 -->
+    <parallelGateway id="join" name="并行汇聚"/>
+    <sequenceFlow id="f5" sourceRef="join" targetRef="end"/>
+
+    <endEvent id="end" name="结束"/>
+  </process>
+  <bpmndi:BPMNDiagram id="BPMNDiagram_cross-dept-coop">
+    <bpmndi:BPMNPlane id="BPMNPlane_cross-dept-coop" bpmnElement="cross-dept-coop">
+      <bpmndi:BPMNShape id="Shape_start" bpmnElement="start">
+        <omgdc:Bounds x="132" y="302" width="36" height="36"/>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Shape_fork" bpmnElement="fork">
+        <omgdc:Bounds x="315" y="295" width="50" height="50"/>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Shape_approval_src_dept" bpmnElement="approval_src_dept">
+        <omgdc:Bounds x="475" y="225" width="110" height="70"/>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Shape_approval_dst_dept" bpmnElement="approval_dst_dept">
+        <omgdc:Bounds x="475" y="345" width="110" height="70"/>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Shape_join" bpmnElement="join">
+        <omgdc:Bounds x="695" y="295" width="50" height="50"/>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Shape_end" bpmnElement="end">
+        <omgdc:Bounds x="892" y="302" width="36" height="36"/>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNEdge id="Edge_f0" bpmnElement="f0">
+        <omgdi:waypoint x="168" y="320"/>
+        <omgdi:waypoint x="315" y="320"/>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Edge_f1" bpmnElement="f1">
+        <omgdi:waypoint x="365" y="320"/>
+        <omgdi:waypoint x="475" y="260"/>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Edge_f2" bpmnElement="f2">
+        <omgdi:waypoint x="365" y="320"/>
+        <omgdi:waypoint x="475" y="380"/>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Edge_f3" bpmnElement="f3">
+        <omgdi:waypoint x="585" y="260"/>
+        <omgdi:waypoint x="695" y="320"/>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Edge_f4" bpmnElement="f4">
+        <omgdi:waypoint x="585" y="380"/>
+        <omgdi:waypoint x="695" y="320"/>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Edge_f5" bpmnElement="f5">
+        <omgdi:waypoint x="745" y="320"/>
+        <omgdi:waypoint x="892" y="320"/>
+      </bpmndi:BPMNEdge>
+    </bpmndi:BPMNPlane>
+  </bpmndi:BPMNDiagram>
+</definitions>

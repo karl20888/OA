@@ -1,0 +1,75 @@
+[server]
+host = "0.0.0.0"
+port = 8080
+# CORS 白名单：留空 = 开发放开（任意源）；生产改为前端域名，例：
+# allowed_origins = ["https://oa.example.com"]
+allowed_origins = []
+
+[database]
+# 骨架阶段使用 SQLite；切 MySQL 时改为 mysql://oa:pwd@host:3306/oa_main
+url = "sqlite://data/oa-dev.sqlite?mode=rwc"
+max_connections = 10
+min_connections = 1
+
+[jwt]
+# 生产环境必须改！至少 256-bit
+secret = "tianxing-oa-dev-secret-please-change-in-prod-environment-do-not-use"
+access_hours = 12
+refresh_hours = 168
+
+[flow]
+base_url = "http://127.0.0.1:8081"
+service_token = "dev-only-shared-token"
+
+# 顶栏天气（open-meteo 免费 API，无需 key）。city 仅用于显示；
+# 经纬度决定查询点；cache_minutes 控制外呼频率。整段可删（缺省即北京）。
+[weather]
+city = "北京"
+latitude = 39.9042
+longitude = 116.4074
+cache_minutes = 20
+
+# 文件存储（FileStore 适配器）。kind=local 用本地磁盘（默认，无需任何外部账号）；
+# 切云存储时改 kind 为 s3/oss/cos/minio，并在对应子段补 endpoint/bucket/access_key/secret/region。
+# 整段可删（缺省即本地 data/uploads，单文件 50MB）。
+[storage]
+kind = "local"
+local_root = "data/uploads"
+max_size_mb = 50
+# [storage.oss]   # 阿里云 OSS：endpoint / bucket / access_key_id / access_key_secret
+# [storage.cos]   # 腾讯云 COS：region / bucket / secret_id / secret_key
+# [storage.s3]    # AWS S3 / MinIO：endpoint / region / bucket / access_key / secret_key
+
+# 通知渠道（NotifyChannel 适配器）。inapp 站内信为自包含默认；email/sms/wecom/dingtalk
+# 为可插拔适配器，填好凭据 + enabled=true 后切真实外呼（实现见 Phase 5），否则 mock 落流水。
+[notify]
+default_channels = ["inapp"]
+[notify.smtp]
+enabled = false
+endpoint = ""   # smtp host:port
+key = ""        # 发件账号
+secret = ""     # 授权码
+[notify.sms]
+enabled = false
+endpoint = ""   # 阿里云/腾讯云短信网关
+key = ""        # access_key_id
+secret = ""     # access_key_secret
+[notify.wecom]
+enabled = false
+endpoint = ""   # 企业微信应用消息 API
+key = ""        # corp_id
+secret = ""     # agent secret
+[notify.dingtalk]
+enabled = false
+endpoint = ""
+key = ""
+secret = ""
+
+# 电子签章（item8 印章联动诺慧签）。provider=mock 本地模拟（默认，无需账号）；
+# 切 nuohuiqian 并填 base_url/app_id/app_secret/seal_id 后走真实诺慧签 API。
+[esign]
+provider = "mock"
+base_url = ""
+app_id = ""
+app_secret = ""
+seal_id = ""

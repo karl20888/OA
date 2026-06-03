@@ -1,0 +1,7 @@
+{
+  "tool_name": "Bash",
+  "tool_input_preview": "{\"command\":\"cd /home/karl/Working/TianXing/OA/oa-flow-service\\nLOG=/tmp/oa-logs/oa-flow-service.log\\npkill -f oa-flow-service.jar 2>/dev/null && echo \\\"已发停止信号给旧 java\\\"\\nsleep 2; fuser -k 8081/tcp 2>/d...",
+  "error": "Exit code 144",
+  "timestamp": "2026-06-01T02:18:59.314Z",
+  "retry_count": 1
+}

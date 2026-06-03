@@ -1,0 +1,273 @@
+<template>
+  <div class="configs-page">
+    <header class="page-header">
+      <h2 class="page-title">
+        系统参数
+      </h2>
+      <p class="page-subtitle">
+        系统名 / Logo / 工作时段 / 密码策略 / 通知通道等键值配置
+      </p>
+    </header>
+
+    <section class="oa-card">
+      <div class="toolbar">
+        <div class="tb-left">
+          <el-input
+            v-model="keyword"
+            placeholder="搜索参数键 / 名称"
+            clearable
+            :prefix-icon="Search"
+            style="width: 240px"
+            @keyup.enter="load"
+            @clear="load"
+          />
+          <el-button
+            type="primary"
+            :icon="Search"
+            @click="load"
+          >
+            查询
+          </el-button>
+        </div>
+        <el-button
+          type="primary"
+          :icon="Plus"
+          @click="openCreate"
+        >
+          新增参数
+        </el-button>
+      </div>
+
+      <el-table
+        v-loading="loading"
+        :data="rows"
+        stripe
+      >
+        <el-table-column
+          prop="configKey"
+          label="参数键"
+          min-width="180"
+        />
+        <el-table-column
+          prop="configName"
+          label="参数名称"
+          min-width="160"
+        />
+        <el-table-column
+          prop="configValue"
+          label="参数值"
+          min-width="200"
+          show-overflow-tooltip
+        >
+          <template #default="{ row }">
+            {{ row.configValue || '—' }}
+          </template>
+        </el-table-column>
+        <el-table-column
+          prop="remark"
+          label="备注"
+          min-width="160"
+        >
+          <template #default="{ row }">
+            {{ row.remark || '—' }}
+          </template>
+        </el-table-column>
+        <el-table-column
+          prop="updatedAt"
+          label="更新时间"
+          width="180"
+        />
+        <el-table-column
+          label="操作"
+          width="140"
+          align="center"
+          fixed="right"
+        >
+          <template #default="{ row }">
+            <el-button
+              size="small"
+              link
+              type="primary"
+              @click="openEdit(row)"
+            >
+              编辑
+            </el-button>
+            <el-button
+              size="small"
+              link
+              type="danger"
+              @click="onDelete(row)"
+            >
+              删除
+            </el-button>
+          </template>
+        </el-table-column>
+      </el-table>
+      <el-empty
+        v-if="!rows.length && !loading"
+        description="暂无系统参数"
+      />
+    </section>
+
+    <!-- 新增/编辑 -->
+    <el-dialog
+      v-model="formOpen"
+      :title="editing ? '编辑参数' : '新增参数'"
+      width="520px"
+      destroy-on-close
+    >
+      <el-form
+        ref="formRef"
+        :model="form"
+        :rules="rules"
+        label-width="90px"
+      >
+        <el-form-item
+          label="参数键"
+          prop="configKey"
+        >
+          <el-input
+            v-model="form.configKey"
+            :disabled="editing"
+            placeholder="如 sys.name"
+          />
+        </el-form-item>
+        <el-form-item
+          label="参数名称"
+          prop="configName"
+        >
+          <el-input
+            v-model="form.configName"
+            placeholder="如 系统名称"
+          />
+        </el-form-item>
+        <el-form-item label="参数值">
+          <el-input
+            v-model="form.configValue"
+            type="textarea"
+            :rows="2"
+          />
+        </el-form-item>
+        <el-form-item label="备注">
+          <el-input
+            v-model="form.remark"
+            type="textarea"
+            :rows="2"
+          />
+        </el-form-item>
+      </el-form>
+      <template #footer>
+        <el-button @click="formOpen = false">
+          取消
+        </el-button>
+        <el-button
+          type="primary"
+          :loading="submitting"
+          @click="submit"
+        >
+          保存
+        </el-button>
+      </template>
+    </el-dialog>
+  </div>
+</template>
+
+<script setup lang="ts">
+import { reactive, ref, onMounted } from 'vue'
+import { ElMessage, ElMessageBox, type FormInstance, type FormRules } from 'element-plus'
+import { Search, Plus } from '@element-plus/icons-vue'
+import { systemApi, type ConfigRow } from '@/api/system'
+
+const keyword = ref('')
+const rows = ref<ConfigRow[]>([])
+const loading = ref(false)
+
+async function load() {
+  loading.value = true
+  try {
+    rows.value = await systemApi.listConfigs({ keyword: keyword.value || undefined })
+  } finally {
+    loading.value = false
+  }
+}
+
+const formOpen = ref(false)
+const editing = ref(false)
+const submitting = ref(false)
+const formRef = ref<FormInstance>()
+const editingId = ref<number>(0)
+const form = reactive({ configKey: '', configName: '', configValue: '', remark: '' })
+const rules: FormRules = {
+  configKey: [{ required: true, message: '请输入参数键', trigger: 'blur' }],
+  configName: [{ required: true, message: '请输入参数名称', trigger: 'blur' }],
+}
+
+function openCreate() {
+  editing.value = false
+  editingId.value = 0
+  Object.assign(form, { configKey: '', configName: '', configValue: '', remark: '' })
+  formOpen.value = true
+}
+function openEdit(row: ConfigRow) {
+  editing.value = true
+  editingId.value = row.id
+  Object.assign(form, {
+    configKey: row.configKey,
+    configName: row.configName,
+    configValue: row.configValue || '',
+    remark: row.remark || '',
+  })
+  formOpen.value = true
+}
+async function submit() {
+  const ok = await formRef.value?.validate().catch(() => false)
+  if (!ok) return
+  submitting.value = true
+  try {
+    if (editing.value) {
+      await systemApi.updateConfig(editingId.value, {
+        configName: form.configName,
+        configValue: form.configValue,
+        remark: form.remark || undefined,
+      })
+      ElMessage.success('已保存修改')
+    } else {
+      await systemApi.createConfig({
+        configKey: form.configKey,
+        configName: form.configName,
+        configValue: form.configValue || undefined,
+        remark: form.remark || undefined,
+      })
+      ElMessage.success('已创建参数')
+    }
+    formOpen.value = false
+    load()
+  } finally {
+    submitting.value = false
+  }
+}
+async function onDelete(row: ConfigRow) {
+  try {
+    await ElMessageBox.confirm(`确认删除参数「${row.configName}」？`, '提示', { type: 'warning' })
+    await systemApi.removeConfig(row.id)
+    ElMessage.success('已删除')
+    load()
+  } catch (e) {
+    /* 取消或后端拒绝 */
+  }
+}
+
+onMounted(load)
+</script>
+
+<style scoped lang="scss">
+@use '@/styles/variables.scss' as *;
+
+.configs-page { display: flex; flex-direction: column; gap: $sp-5; }
+.toolbar {
+  display: flex; justify-content: space-between; align-items: center; gap: $sp-2;
+  padding: $sp-3 $sp-4;
+  border-bottom: 1px solid $border-light;
+}
+.tb-left { display: flex; align-items: center; gap: $sp-2; }
+</style>

@@ -1,0 +1,25 @@
+[package]
+name = "oa-infra"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+oa-common   = { workspace = true }
+serde       = { workspace = true }
+serde_json  = { workspace = true }
+config      = { workspace = true }
+sqlx        = { workspace = true }
+tokio       = { workspace = true }
+anyhow      = { workspace = true }
+tracing     = { workspace = true }
+chrono      = { workspace = true }
+reqwest     = { workspace = true }
+
+[features]
+# 双轨后端:默认 sqlite。mysql 走 `--no-default-features --features mysql`。
+# sqlx 的 backend feature(sqlite/mysql)集中在这里按 feature 转发开启,
+# 其余成员 crate 只转发到 oa-infra/{sqlite,mysql},不直接碰 sqlx backend。
+# 两者同时开启时(如 cargo test --all-features),db.rs 以 sqlite 优先,行为不变。
+default = ["sqlite"]
+sqlite = ["sqlx/sqlite"]
+mysql = ["sqlx/mysql"]

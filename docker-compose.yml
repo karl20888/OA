@@ -1,0 +1,115 @@
+# 天行 OA 一键部署 compose（W11）
+# 启动顺序：oa-server (Rust) → oa-flow-service (Java) → oa-web (Nginx)
+#
+# 生产建议：
+#   - 把 SQLite 换成 MySQL 8.0（解开下面 mysql/db 服务注释）
+#   - oa-server.environment 注入真实 OA_JWT__SECRET / OA_DATABASE__URL
+#   - 配 RabbitMQ：解开 rabbitmq 服务注释
+#
+# 用法：
+#   docker compose up -d        # 启动
+#   docker compose logs -f oa-server
+#   docker compose down -v      # 停止 + 删卷
+
+services:
+
+  oa-server:
+    build: ./oa-server
+    image: tianxing/oa-server:dev
+    container_name: oa-server
+    restart: unless-stopped
+    environment:
+      RUST_LOG:                 info
+      OA__SERVER__HOST:          0.0.0.0
+      OA__SERVER__PORT:          "8080"
+      OA__JWT__SECRET:           "${OA_JWT_SECRET:-tianxing-oa-dev-secret-please-change-in-prod-environment-do-not-use}"
+      # 默认 SQLite；切 MySQL 时由 .env 注入 OA_DATABASE_URL=mysql://oa:pwd@mysql:3306/oa_main
+      OA__DATABASE__URL:         "${OA_DATABASE_URL:-sqlite:///app/data/oa.sqlite?mode=rwc}"
+      OA__FLOW__BASE_URL:        "http://oa-flow-service:8081"
+    volumes:
+      - oa-data:/app/data
+    networks: [ oa-net ]
+    # 切 MySQL 时（.env 注入 OA_DATABASE_URL）等 mysql 健康再起，避免迁移连不上；
+    # 留 sqlite 时 mysql 服务虽起但 oa-server 不连它（OA_DATABASE_URL 缺省走 sqlite）。
+    depends_on:
+      mysql:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8080/api/v1/readyz"]
+      interval: 15s
+      timeout: 3s
+      retries: 5
+      start_period: 30s
+
+  oa-flow-service:
+    build: ./oa-flow-service
+    image: tianxing/oa-flow-service:dev
+    container_name: oa-flow-service
+    restart: unless-stopped
+    environment:
+      JAVA_OPTS:                "-XX:MaxRAMPercentage=70 -XX:+UseG1GC"
+      OA_JWT_SECRET:            "${OA_JWT_SECRET:-tianxing-oa-dev-secret-please-change-in-prod-environment-do-not-use}"
+      OA_ORG_BASE_URL:          "http://oa-server:8080"
+    networks: [ oa-net ]
+    depends_on:
+      - oa-server
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8081/api/internal/v1/flow-engine/healthz"]
+      interval: 15s
+      timeout: 3s
+      retries: 5
+      start_period: 60s
+
+  oa-web:
+    build: ./oa-web
+    image: tianxing/oa-web:dev
+    container_name: oa-web
+    restart: unless-stopped
+    ports:
+      - "${OA_WEB_PORT:-8088}:80"
+    networks: [ oa-net ]
+    depends_on:
+      - oa-server
+
+  # ── MySQL 8.0（已启用；空库重来，迁移由 oa-server 启动时 apply）──
+  mysql:
+    image: mysql:8.0
+    container_name: oa-mysql
+    restart: unless-stopped
+    command: --default-authentication-plugin=mysql_native_password
+    environment:
+      MYSQL_ROOT_PASSWORD: "${MYSQL_ROOT_PASSWORD:-rootpwd}"
+      MYSQL_DATABASE:      "oa_main"
+      MYSQL_USER:          "oa"
+      MYSQL_PASSWORD:      "${MYSQL_PASSWORD:-oapwd}"
+    volumes:
+      - mysql-data:/var/lib/mysql
+    networks: [ oa-net ]
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "127.0.0.1", "-uroot", "-p${MYSQL_ROOT_PASSWORD:-rootpwd}"]
+      interval: 10s
+      timeout: 5s
+      retries: 15
+      start_period: 30s
+
+  # ── 其余生产组件（按需解开）──
+  #
+  # rabbitmq:
+  #   image: rabbitmq:3-management
+  #   restart: unless-stopped
+  #   ports:
+  #     - "15672:15672"
+  #   networks: [ oa-net ]
+  #
+  # redis:
+  #   image: redis:7-alpine
+  #   restart: unless-stopped
+  #   networks: [ oa-net ]
+
+volumes:
+  oa-data:
+  mysql-data:
+
+networks:
+  oa-net:
+    driver: bridge

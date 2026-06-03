@@ -1,0 +1,7 @@
+{
+  "tool_name": "Bash",
+  "tool_input_preview": "{\"command\":\"./scripts/oa-dev.sh start 2>&1 | tail -6\\nsleep 2; curl -s -o /dev/null -w 'api healthz: %{http_code}\\\\n' http://127.0.0.1:8080/api/v1/healthz\",\"timeout\":180000,\"description\":\"拉起 oa-server...",
+  "error": "Exit code 7\n=== 端口状态 ===\n  \u001b[31m❌\u001b[0m oa-server      (Rust) :8080 DOWN\n  \u001b[32m✅\u001b[0m oa-flow-service (Java) :8081 UP\n  \u001b[32m✅\u001b[0m oa-web         (Vite) :5180 UP\n\n\u001b[34m前端入口: http://127.0.0.1:5180\u001b[0m （账号 admin / Admin@123456）\napi healthz: 000",
+  "timestamp": "2026-06-02T22:51:31.335Z",
+  "retry_count": 1
+}

@@ -1,0 +1,45 @@
+import http from './client'
+import type { PageResult } from './users'
+
+export type NotificationType = 'flow' | 'announce' | 'system' | 'todo' | string
+
+export interface Notification {
+  id: string
+  type: NotificationType
+  title: string
+  content?: string | null
+  link?: string | null       // 站内路由路径，如 /flow/my-records
+  isRead: boolean
+  isPinned?: boolean
+  readAt?: string | null
+  createdAt: string
+}
+
+export interface NotificationQuery {
+  unreadOnly?: boolean
+  type?: string             // 按类型筛选（flow/announce/system/todo）
+  pageNo?: number
+  pageSize?: number
+}
+
+export const notificationApi = {
+  list(q: NotificationQuery = {}) {
+    return http.get<any, PageResult<Notification>>('/system/notifications', { params: q })
+  },
+  // silent：轮询失败不弹 ElMessage，避免后端未就绪时满屏报错
+  unreadCount() {
+    return http.get<any, { count: number }>('/system/notifications/unread-count', { silent: true })
+  },
+  markRead(id: string) {
+    return http.post<any, { ok: boolean }>(`/system/notifications/${id}/read`)
+  },
+  markAllRead() {
+    return http.post<any, { ok: boolean; updated: number }>('/system/notifications/read-all')
+  },
+  pin(id: string) {
+    return http.post<any, { ok: boolean }>(`/system/notifications/${id}/pin`)
+  },
+  unpin(id: string) {
+    return http.post<any, { ok: boolean }>(`/system/notifications/${id}/unpin`)
+  },
+}

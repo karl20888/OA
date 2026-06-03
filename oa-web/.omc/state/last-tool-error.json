@@ -1,0 +1,7 @@
+{
+  "tool_name": "Bash",
+  "tool_input_preview": "{\"command\":\"find ~ -maxdepth 6 -type d -name 'playwright*' -path '*node_modules*' 2>/dev/null | grep -vE 'ms-playwright' | head; echo \\\"---global npm---\\\"; npm root -g 2>/dev/null; ls $(npm root -g 2>...",
+  "error": "Exit code 2\n/home/karl/Working/TianXing/amis-codegen/node_modules/.pnpm/playwright-core@1.57.0\n/home/karl/Working/TianXing/amis-codegen/node_modules/.pnpm/playwright@1.57.0\n---global npm---\nC:\\Users\\user\\AppData\\Local\\nvm\\v24.13.0\\node_modules\n---pnpm store global---",
+  "timestamp": "2026-06-03T05:32:52.866Z",
+  "retry_count": 1
+}

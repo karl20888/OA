@@ -1,0 +1,69 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<definitions xmlns="http://www.omg.org/spec/BPMN/20100524/MODEL"
+             xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+             xmlns:flowable="http://flowable.org/bpmn"
+             targetNamespace="http://tianxing-oa.com/processes" xmlns:bpmndi="http://www.omg.org/spec/BPMN/20100524/DI" xmlns:omgdc="http://www.omg.org/spec/DD/20100524/DC" xmlns:omgdi="http://www.omg.org/spec/DD/20100524/DI">
+
+  <process id="vehicle-apply" name="用车申请" isExecutable="true">
+
+    <documentation>公务用车申请：主管审批 → 行政派车 → 司机回执</documentation>
+
+    <startEvent id="start" name="发起用车" flowable:initiator="applicantUsername"/>
+    <sequenceFlow id="f0" sourceRef="start" targetRef="approval_supervisor"/>
+
+    <userTask id="approval_supervisor"
+              name="直接主管审批"
+              flowable:assignee="${candidate.supervisor(applicantId)}"
+              flowable:formKey="vehicle_v1"/>
+    <sequenceFlow id="f1" sourceRef="approval_supervisor" targetRef="dispatch"/>
+
+    <userTask id="dispatch"
+              name="行政派车"
+              flowable:candidateUsers="${candidate.role('admin')}"
+              flowable:formKey="vehicle_v1"/>
+    <sequenceFlow id="f2" sourceRef="dispatch" targetRef="driver_confirm"/>
+
+    <userTask id="driver_confirm"
+              name="司机回执 / 行车记录"
+              flowable:candidateUsers="${candidate.role('admin')}"
+              flowable:formKey="vehicle_v1"/>
+    <sequenceFlow id="f3" sourceRef="driver_confirm" targetRef="end"/>
+
+    <endEvent id="end" name="结束"/>
+  </process>
+  <bpmndi:BPMNDiagram id="BPMNDiagram_vehicle-apply">
+    <bpmndi:BPMNPlane id="BPMNPlane_vehicle-apply" bpmnElement="vehicle-apply">
+      <bpmndi:BPMNShape id="Shape_start" bpmnElement="start">
+        <omgdc:Bounds x="132" y="302" width="36" height="36"/>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Shape_approval_supervisor" bpmnElement="approval_supervisor">
+        <omgdc:Bounds x="285" y="285" width="110" height="70"/>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Shape_dispatch" bpmnElement="dispatch">
+        <omgdc:Bounds x="475" y="285" width="110" height="70"/>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Shape_driver_confirm" bpmnElement="driver_confirm">
+        <omgdc:Bounds x="665" y="285" width="110" height="70"/>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Shape_end" bpmnElement="end">
+        <omgdc:Bounds x="892" y="302" width="36" height="36"/>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNEdge id="Edge_f0" bpmnElement="f0">
+        <omgdi:waypoint x="168" y="320"/>
+        <omgdi:waypoint x="285" y="320"/>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Edge_f1" bpmnElement="f1">
+        <omgdi:waypoint x="395" y="320"/>
+        <omgdi:waypoint x="475" y="320"/>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Edge_f2" bpmnElement="f2">
+        <omgdi:waypoint x="585" y="320"/>
+        <omgdi:waypoint x="665" y="320"/>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Edge_f3" bpmnElement="f3">
+        <omgdi:waypoint x="775" y="320"/>
+        <omgdi:waypoint x="892" y="320"/>
+      </bpmndi:BPMNEdge>
+    </bpmndi:BPMNPlane>
+  </bpmndi:BPMNDiagram>
+</definitions>

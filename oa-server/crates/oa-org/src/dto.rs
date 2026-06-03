@@ -1,0 +1,318 @@
+//! 组织模块请求 / 响应 DTO
+use serde::{Deserialize, Serialize};
+use validator::Validate;
+
+use crate::entity::{CompanyRow, DeptRow, PositionRow};
+
+// ───── Company ─────
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CompanyDTO {
+    pub id: String,
+    pub parent_id: Option<String>,
+    pub comp_code: String,
+    pub comp_name: String,
+    pub short_name: Option<String>,
+    pub comp_type: i64,
+    pub legal_person: Option<String>,
+    pub address: Option<String>,
+    pub contact: Option<String>,
+    pub contact_tel: Option<String>,
+    pub status: i64,
+    pub remark: Option<String>,
+    pub created_at: String,
+    pub updated_at: String,
+}
+
+impl From<CompanyRow> for CompanyDTO {
+    fn from(r: CompanyRow) -> Self {
+        Self {
+            id: r.id.to_string(),
+            parent_id: r.parent_id.map(|x| x.to_string()),
+            comp_code: r.comp_code,
+            comp_name: r.comp_name,
+            short_name: r.short_name,
+            comp_type: r.comp_type,
+            legal_person: r.legal_person,
+            address: r.address,
+            contact: r.contact,
+            contact_tel: r.contact_tel,
+            status: r.status,
+            remark: r.remark,
+            created_at: r.created_at,
+            updated_at: r.updated_at,
+        }
+    }
+}
+
+#[derive(Debug, Deserialize, Validate)]
+#[serde(rename_all = "camelCase")]
+pub struct CompanyCreateReq {
+    pub parent_id: Option<i64>,
+    #[validate(length(min = 2, max = 64))]
+    pub comp_code: String,
+    #[validate(length(min = 1, max = 128))]
+    pub comp_name: String,
+    pub short_name: Option<String>,
+    #[serde(default)]
+    pub comp_type: i64,
+    pub legal_person: Option<String>,
+    pub address: Option<String>,
+    pub contact: Option<String>,
+    pub contact_tel: Option<String>,
+    pub remark: Option<String>,
+}
+
+#[derive(Debug, Deserialize, Validate)]
+#[serde(rename_all = "camelCase")]
+pub struct CompanyUpdateReq {
+    pub comp_name: Option<String>,
+    pub short_name: Option<String>,
+    pub legal_person: Option<String>,
+    pub address: Option<String>,
+    pub contact: Option<String>,
+    pub contact_tel: Option<String>,
+    pub remark: Option<String>,
+}
+
+// ───── Dept ─────
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DeptDTO {
+    pub id: String,
+    pub company_id: String,
+    pub parent_id: Option<String>,
+    pub dept_code: String,
+    pub dept_name: String,
+    pub dept_level: i64,
+    pub leader_id: Option<String>,
+    pub leader_name: Option<String>,
+    pub path: Option<String>,
+    pub status: i64,
+    pub created_at: String,
+    pub updated_at: String,
+    /// 子部门（构建树时填充）
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub children: Vec<DeptDTO>,
+}
+
+impl From<DeptRow> for DeptDTO {
+    fn from(r: DeptRow) -> Self {
+        Self {
+            id: r.id.to_string(),
+            company_id: r.company_id.to_string(),
+            parent_id: r.parent_id.map(|x| x.to_string()),
+            dept_code: r.dept_code,
+            dept_name: r.dept_name,
+            dept_level: r.dept_level,
+            leader_id: r.leader_id.map(|x| x.to_string()),
+            leader_name: r.leader_name,
+            path: r.path,
+            status: r.status,
+            created_at: r.created_at,
+            updated_at: r.updated_at,
+            children: vec![],
+        }
+    }
+}
+
+#[derive(Debug, Deserialize, Validate)]
+#[serde(rename_all = "camelCase")]
+pub struct DeptCreateReq {
+    pub company_id: i64,
+    pub parent_id: Option<i64>,
+    #[validate(length(min = 2, max = 64))]
+    pub dept_code: String,
+    #[validate(length(min = 1, max = 128))]
+    pub dept_name: String,
+    #[serde(default = "default_level")]
+    pub dept_level: i64,
+    pub leader_id: Option<i64>,
+    pub leader_name: Option<String>,
+    pub remark: Option<String>,
+}
+fn default_level() -> i64 {
+    1
+}
+
+#[derive(Debug, Deserialize, Validate)]
+#[serde(rename_all = "camelCase")]
+pub struct DeptUpdateReq {
+    pub dept_name: Option<String>,
+    pub leader_id: Option<i64>,
+    pub leader_name: Option<String>,
+    pub remark: Option<String>,
+}
+
+// ───── Position ─────
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PositionDTO {
+    pub id: String,
+    pub pos_code: String,
+    pub pos_name: String,
+    pub category: Option<String>,
+    pub duty: Option<String>,
+    pub level_no: Option<i64>,
+    pub parent_id: Option<String>,
+    pub status: i64,
+}
+
+impl From<PositionRow> for PositionDTO {
+    fn from(r: PositionRow) -> Self {
+        Self {
+            id: r.id.to_string(),
+            pos_code: r.pos_code,
+            pos_name: r.pos_name,
+            category: r.category,
+            duty: r.duty,
+            level_no: r.level_no,
+            parent_id: r.parent_id.map(|x| x.to_string()),
+            status: r.status,
+        }
+    }
+}
+
+#[derive(Debug, Deserialize, Validate)]
+#[serde(rename_all = "camelCase")]
+pub struct PositionCreateReq {
+    #[validate(length(min = 2, max = 64))]
+    pub pos_code: String,
+    #[validate(length(min = 1, max = 128))]
+    pub pos_name: String,
+    pub category: Option<String>,
+    pub duty: Option<String>,
+    pub level_no: Option<i64>,
+    pub parent_id: Option<i64>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PositionUpdateReq {
+    pub pos_name: Option<String>,
+    pub category: Option<String>,
+    pub duty: Option<String>,
+    pub level_no: Option<i64>,
+    pub parent_id: Option<i64>,
+}
+
+/// 岗位绑定权限码（替换式）
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PositionPermReq {
+    pub perm_codes: Vec<String>,
+}
+
+/// 岗位指派用户（单个增/删）
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PositionUserReq {
+    pub user_id: i64,
+}
+
+// ───── Role ─────
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RoleDTO {
+    pub id: String,
+    pub role_code: String,
+    pub role_name: String,
+    pub data_scope: i64,
+    pub is_builtin: bool,
+    pub status: i64,
+    pub remark: Option<String>,
+    pub user_count: i64,
+}
+
+/// 角色绑定的用户（用于"绑定用户"明细查看）
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RoleUserDTO {
+    pub id: String,
+    pub username: String,
+    pub nickname: String,
+    pub real_name: Option<String>,
+    pub dept_name: Option<String>,
+    pub status: i64,
+}
+
+#[derive(Debug, Deserialize, Validate)]
+#[serde(rename_all = "camelCase")]
+pub struct RoleCreateReq {
+    #[validate(length(min = 2, max = 64))]
+    pub role_code: String,
+    #[validate(length(min = 1, max = 128))]
+    pub role_name: String,
+    #[serde(default = "default_scope")]
+    pub data_scope: i64,
+    pub remark: Option<String>,
+}
+fn default_scope() -> i64 {
+    1
+}
+
+#[derive(Debug, Deserialize, Validate)]
+#[serde(rename_all = "camelCase")]
+pub struct RoleUpdateReq {
+    pub role_name: Option<String>,
+    pub data_scope: Option<i64>,
+    pub remark: Option<String>,
+}
+
+// ───── Permission ─────
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PermissionDTO {
+    pub id: String,
+    pub parent_id: Option<String>,
+    pub perm_code: String,
+    pub perm_name: String,
+    pub perm_type: i64, // 1菜单 2按钮 3接口 4数据
+    pub path: Option<String>,
+    pub api: Option<String>,
+    pub icon: Option<String>,
+    pub sort_no: i64,
+    pub visible: bool,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub children: Vec<PermissionDTO>,
+}
+
+impl From<crate::entity::PermissionRow> for PermissionDTO {
+    fn from(r: crate::entity::PermissionRow) -> Self {
+        Self {
+            id: r.id.to_string(),
+            parent_id: r.parent_id.map(|x| x.to_string()),
+            perm_code: r.perm_code,
+            perm_name: r.perm_name,
+            perm_type: r.perm_type,
+            path: r.path,
+            api: r.api,
+            icon: r.icon,
+            sort_no: r.sort_no,
+            visible: r.visible == 1,
+            children: vec![],
+        }
+    }
+}
+
+// ───── Dept move ─────
+
+#[derive(Debug, Deserialize, Validate)]
+#[serde(rename_all = "camelCase")]
+pub struct DeptMoveReq {
+    /// 新父部门 id；null 表示移到顶级
+    pub new_parent_id: Option<i64>,
+}
+
+// ───── Role grant ─────
+
+#[derive(Debug, Deserialize, Validate)]
+#[serde(rename_all = "camelCase")]
+pub struct RoleGrantReq {
+    pub perm_codes: Vec<String>,
+}

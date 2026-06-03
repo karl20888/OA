@@ -1,0 +1,24 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: oa-config
+  namespace: tianxing-oa
+data:
+  # 跨服务调用地址（集群内 service DNS）
+  OA_FLOW__BASE_URL:  "http://oa-flow-service:8081"
+  OA_ORG_BASE_URL:    "http://oa-server:8080"
+  # 数据库切 MySQL：建议改为 mysql://oa:pwd@oa-mysql:3306/oa_main
+  OA_DATABASE__URL:   "sqlite:///data/oa.sqlite?mode=rwc"
+  # JVM
+  JAVA_OPTS:          "-XX:MaxRAMPercentage=70 -XX:+UseG1GC -XX:+ExitOnOutOfMemoryError"
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: oa-secret
+  namespace: tianxing-oa
+type: Opaque
+stringData:
+  # 生产前替换为 ≥ 64 char 随机串（kubectl create secret generic ...）
+  OA_JWT__SECRET: "REPLACE-WITH-64-CHAR-RANDOM-STRING-IN-PRODUCTION-BEFORE-RELEASE"
+  OA_JWT_SECRET:  "REPLACE-WITH-64-CHAR-RANDOM-STRING-IN-PRODUCTION-BEFORE-RELEASE"

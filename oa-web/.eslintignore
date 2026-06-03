@@ -1,0 +1,6 @@
+dist
+node_modules
+*.config.ts
+*.config.js
+components.d.ts
+auto-imports.d.ts

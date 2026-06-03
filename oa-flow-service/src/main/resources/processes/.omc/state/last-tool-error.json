@@ -1,0 +1,7 @@
+{
+  "tool_name": "Read",
+  "tool_input_preview": "{\"file_path\":\"/home/karl/Working/TianXing/OA/oa-flow-service/src/main/resources/processes/leave.bpmn\"}",
+  "error": "File does not exist. Note: your current working directory is /home/karl/Working/TianXing/OA/oa-flow-service/src/main/resources/processes.",
+  "timestamp": "2026-06-01T02:07:42.245Z",
+  "retry_count": 1
+}

@@ -1,0 +1,95 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<definitions xmlns="http://www.omg.org/spec/BPMN/20100524/MODEL"
+             xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+             xmlns:flowable="http://flowable.org/bpmn"
+             targetNamespace="http://tianxing-oa.com/processes" xmlns:bpmndi="http://www.omg.org/spec/BPMN/20100524/DI" xmlns:omgdc="http://www.omg.org/spec/DD/20100524/DC" xmlns:omgdi="http://www.omg.org/spec/DD/20100524/DI">
+
+  <process id="outgoing-doc" name="对外发文" isExecutable="true">
+
+    <documentation>对外发文：拟稿 → 部门核稿 → 法务核稿 → 主管签发 → 行政用印 → 归档</documentation>
+
+    <startEvent id="start" name="拟稿" flowable:initiator="applicantUsername"/>
+    <sequenceFlow id="f0" sourceRef="start" targetRef="dept_review"/>
+
+    <userTask id="dept_review"
+              name="部门核稿"
+              flowable:assignee="${candidate.deptLeader(applicantId)}"
+              flowable:formKey="outdoc_v1"/>
+    <sequenceFlow id="f1" sourceRef="dept_review" targetRef="legal_review"/>
+
+    <userTask id="legal_review"
+              name="法务核稿"
+              flowable:candidateUsers="${candidate.role('legal')}"
+              flowable:formKey="outdoc_v1"/>
+    <sequenceFlow id="f2" sourceRef="legal_review" targetRef="leader_sign"/>
+
+    <userTask id="leader_sign"
+              name="主管签发"
+              flowable:assignee="${candidate.topLeader(applicantId)}"
+              flowable:formKey="outdoc_v1"/>
+    <sequenceFlow id="f3" sourceRef="leader_sign" targetRef="admin_seal"/>
+
+    <userTask id="admin_seal"
+              name="行政用印"
+              flowable:candidateUsers="${candidate.role('admin')}"
+              flowable:formKey="outdoc_v1"/>
+    <sequenceFlow id="f4" sourceRef="admin_seal" targetRef="archive"/>
+
+    <userTask id="archive"
+              name="归档"
+              flowable:candidateUsers="${candidate.role('admin')}"
+              flowable:formKey="outdoc_v1"/>
+    <sequenceFlow id="f5" sourceRef="archive" targetRef="end"/>
+
+    <endEvent id="end" name="结束"/>
+  </process>
+  <bpmndi:BPMNDiagram id="BPMNDiagram_outgoing-doc">
+    <bpmndi:BPMNPlane id="BPMNPlane_outgoing-doc" bpmnElement="outgoing-doc">
+      <bpmndi:BPMNShape id="Shape_start" bpmnElement="start">
+        <omgdc:Bounds x="132" y="302" width="36" height="36"/>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Shape_dept_review" bpmnElement="dept_review">
+        <omgdc:Bounds x="285" y="285" width="110" height="70"/>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Shape_legal_review" bpmnElement="legal_review">
+        <omgdc:Bounds x="475" y="285" width="110" height="70"/>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Shape_leader_sign" bpmnElement="leader_sign">
+        <omgdc:Bounds x="665" y="285" width="110" height="70"/>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Shape_admin_seal" bpmnElement="admin_seal">
+        <omgdc:Bounds x="855" y="285" width="110" height="70"/>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Shape_archive" bpmnElement="archive">
+        <omgdc:Bounds x="1045" y="285" width="110" height="70"/>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="Shape_end" bpmnElement="end">
+        <omgdc:Bounds x="1272" y="302" width="36" height="36"/>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNEdge id="Edge_f0" bpmnElement="f0">
+        <omgdi:waypoint x="168" y="320"/>
+        <omgdi:waypoint x="285" y="320"/>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Edge_f1" bpmnElement="f1">
+        <omgdi:waypoint x="395" y="320"/>
+        <omgdi:waypoint x="475" y="320"/>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Edge_f2" bpmnElement="f2">
+        <omgdi:waypoint x="585" y="320"/>
+        <omgdi:waypoint x="665" y="320"/>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Edge_f3" bpmnElement="f3">
+        <omgdi:waypoint x="775" y="320"/>
+        <omgdi:waypoint x="855" y="320"/>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Edge_f4" bpmnElement="f4">
+        <omgdi:waypoint x="965" y="320"/>
+        <omgdi:waypoint x="1045" y="320"/>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="Edge_f5" bpmnElement="f5">
+        <omgdi:waypoint x="1155" y="320"/>
+        <omgdi:waypoint x="1272" y="320"/>
+      </bpmndi:BPMNEdge>
+    </bpmndi:BPMNPlane>
+  </bpmndi:BPMNDiagram>
+</definitions>

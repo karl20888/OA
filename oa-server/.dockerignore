@@ -1,0 +1,8 @@
+target/
+data/
+*.log
+.git/
+.gitignore
+README.md
+.idea/
+.vscode/

@@ -1,0 +1,7 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: tianxing-oa
+  labels:
+    name: tianxing-oa
+    app.kubernetes.io/part-of: tianxing-oa

@@ -1,0 +1,60 @@
+server:
+  port: 8081
+  servlet:
+    context-path: /api
+
+spring:
+  application:
+    name: oa-flow-service
+  profiles:
+    active: dev
+  datasource:
+    # 骨架阶段使用 H2 内存库；生产改 MySQL
+    # 不能加 MODE=MySQL —— 与 Flowable 自动建表 schema (IDENTITY 列) 冲突
+    url: jdbc:h2:mem:flowable;DB_CLOSE_DELAY=-1
+    username: sa
+    password: ''
+    driver-class-name: org.h2.Driver
+  jackson:
+    default-property-inclusion: non_null
+    time-zone: Asia/Shanghai
+
+flowable:
+  database-schema-update: true     # 自动建 ACT_* 表
+  history-level: full
+  async-executor-activate: true
+  # 关掉 Spring Boot starter 自带的 auto-deploy
+  # （我们用自定义 BpmnAutoDeployer + md5 去重，避免重复部署膨胀版本号）
+  check-process-definitions: false
+  process:
+    definition-cache-limit: 200
+  rest:
+    app:
+      enabled: false
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,prometheus
+  endpoint:
+    health:
+      probes:
+        enabled: true
+      show-details: when_authorized
+
+oa:
+  jwt:
+    secret: tianxing-oa-dev-secret-please-change-in-prod-environment-do-not-use
+  org:
+    base-url: http://127.0.0.1:8080
+  internal:
+    # 服务间内部令牌（①-4）：必须与 Rust flow.service_token 同值。
+    # dev 默认对齐 Rust config/default.toml；prod 经环境变量 OA_INTERNAL_TOKEN 注入。
+    token: ${OA_INTERNAL_TOKEN:dev-only-shared-token}
+
+logging:
+  level:
+    root: INFO
+    com.tianxing.oa.flow: DEBUG
+    org.flowable: INFO
