@@ -213,6 +213,10 @@ export const orgApi = {
   copyRolePerms(fromRoleId: number, toRoleIds: number[]) { return http.post<any, { ok: boolean }>('/org/roles/copy-perms', { fromRoleId, toRoleIds }) },
   batchGrant(roleIds: number[], permCodes: string[]) { return http.post<any, { ok: boolean }>('/org/roles/batch-grant', { roleIds, permCodes }) },
   mePerms()                                          { return http.get<any, MeDTO>('/org/me/perms') },
+  /** 账号权限校验（item14）：查指定用户的权限点 + 数据范围。 */
+  userPerms(id: number) {
+    return http.get<any, { userId: string; permissions: string[]; dataScope: number }>(`/org/users/${id}/perms`)
+  },
 
   // 用户姓名批量（契约 C2，给流程/抄送显示人名用）
   userNames(ids: (number | string)[]) {

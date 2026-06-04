@@ -68,6 +68,8 @@ pub fn org_router(svc: OrgService) -> Router {
         .route("/users/names", get(user_names))
         // me
         .route("/me/perms", get(my_perms))
+        // 账号权限校验（item14）：查指定用户的权限点 + 数据范围
+        .route("/users/:id/perms", get(user_perms))
         .with_state(svc)
 }
 
@@ -420,6 +422,22 @@ async fn my_perms(
     Ok(ApiResponse::ok(serde_json::json!({
         "userId": u.user_id.to_string(),
         "username": u.username,
+        "permissions": perms,
+        "dataScope": scope,
+    })))
+}
+
+/// 账号权限校验（item14）：查指定用户的权限点 + 数据范围（需 org.audit.read）。
+async fn user_perms(
+    State(svc): State<OrgService>,
+    u: AuthUser,
+    Path(id): Path<i64>,
+) -> AppResult<ApiResponse<serde_json::Value>> {
+    crate::repo::ensure_perm(svc.pool(), u.user_id, "org.audit.read").await?;
+    let perms = svc.perms_of_user(id).await?;
+    let scope = svc.data_scope_of_user(id).await?;
+    Ok(ApiResponse::ok(serde_json::json!({
+        "userId": id.to_string(),
         "permissions": perms,
         "dataScope": scope,
     })))
