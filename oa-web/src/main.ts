@@ -16,6 +16,8 @@ import 'element-plus/theme-chalk/el-message-box.css'
 import 'element-plus/theme-chalk/el-message.css'
 import 'element-plus/theme-chalk/el-notification.css'
 import 'element-plus/theme-chalk/el-loading.css'
+// Element Plus 官方暗色 CSS 变量（item3 深色模式）：切到 html.dark 即整组件变暗
+import 'element-plus/theme-chalk/dark/css-vars.css'
 
 import './styles/global.scss'
 

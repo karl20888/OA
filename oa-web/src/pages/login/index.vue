@@ -154,8 +154,10 @@ import {
   User, Lock, Cpu, Connection, Lightning, DataAnalysis, SetUp,
 } from '@element-plus/icons-vue'
 import { useAuthStore } from '@/stores/auth'
+import { useAppStore } from '@/stores/app'
 
 const auth = useAuthStore()
+const app = useAppStore()
 const router = useRouter()
 const route = useRoute()
 const formRef = ref<FormInstance>()
@@ -205,6 +207,7 @@ async function handleSubmit() {
   loading.value = true
   try {
     await auth.login(form.username, form.password)
+    app.loadFromServer() // 同步该用户的个性化偏好（item3 跨设备）
     ElMessage({ type: 'success', message: `欢迎，${auth.user?.nickname}`, duration: 1500 })
     const redirect = (route.query.redirect as string) || '/portal'
     router.replace(redirect)

@@ -26,7 +26,7 @@
               跟随系统
             </el-radio-button>
             <el-radio-button value="dark">
-              深色(预览)
+              深色
             </el-radio-button>
           </el-radio-group>
         </el-form-item>

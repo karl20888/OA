@@ -10,13 +10,35 @@
   --color-info:       #{$color-info};
   --bg-page:          #{$bg-page};
   --bg-card:          #{$bg-card};
+  --bg-hover:         #{$bg-hover};
+  --bg-active:        #{$bg-active};
   --text-primary:     #{$text-primary};
   --text-secondary:   #{$text-secondary};
   --text-tertiary:    #{$text-tertiary};
+  --border-light:     #{$border-light};
   --border-base:      #{$border-base};
+  --border-strong:    #{$border-strong};
   --shadow-sm:        #{$shadow-sm};
   --shadow-md:        #{$shadow-md};
   --shadow-lg:        #{$shadow-lg};
+}
+
+// 深色模式（item3 / P1-C）：覆盖自定义 CSS 变量；Element Plus 组件由官方 dark css-vars 接管。
+// 全局类（.oa-card/.page-header/html 背景等）改读 var(--*)，故切到 .dark 即整体变暗。
+html.dark {
+  --bg-page:        #0a0a0a;
+  --bg-card:        #141414;
+  --bg-hover:       #262727;
+  --bg-active:      #303030;
+  --text-primary:   #e5eaf3;
+  --text-secondary: #cfd3dc;
+  --text-tertiary:  #a3a6ad;
+  --border-light:   #2b2b2c;
+  --border-base:    #414243;
+  --border-strong:  #58585b;
+  --shadow-sm:      0 1px 2px 0 rgba(0, 0, 0, 0.40);
+  --shadow-md:      0 4px 6px -1px rgba(0, 0, 0, 0.50);
+  --shadow-lg:      0 10px 15px -3px rgba(0, 0, 0, 0.60);
 }
 
 html, body, #app {
@@ -26,8 +48,8 @@ html, body, #app {
   font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'PingFang SC',
                'Microsoft YaHei', 'Helvetica Neue', Arial, sans-serif;
   font-size: $fs-base;
-  color: $text-primary;
-  background: $bg-page;
+  color: var(--text-primary);
+  background: var(--bg-page);
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
 }
@@ -85,14 +107,14 @@ button { font-family: inherit; }
 
 // 卡片通用
 .oa-card {
-  background: $bg-card;
+  background: var(--bg-card);
   border-radius: $radius-lg;
-  box-shadow: $shadow-sm;
-  border: 1px solid $border-light;
+  box-shadow: var(--shadow-sm);
+  border: 1px solid var(--border-light);
   overflow: hidden;
   transition: box-shadow $dur-base $ease, transform $dur-base $ease;
 
-  &:hover { box-shadow: $shadow-md; }
+  &:hover { box-shadow: var(--shadow-md); }
 }
 
 .oa-card-header {
@@ -100,15 +122,15 @@ button { font-family: inherit; }
   align-items: center;
   justify-content: space-between;
   padding: $sp-4 $sp-5;
-  border-bottom: 1px solid $border-light;
+  border-bottom: 1px solid var(--border-light);
 
   .title {
     font-size: $fs-md;
     font-weight: 600;
-    color: $text-primary;
+    color: var(--text-primary);
   }
   .subtitle {
-    color: $text-tertiary;
+    color: var(--text-tertiary);
     font-size: $fs-xs;
   }
   .actions { display: flex; gap: $sp-2; }
@@ -124,9 +146,10 @@ button { font-family: inherit; }
     font-size: $fs-2xl;
     font-weight: 600;
     margin: 0 0 $sp-1;
+    color: var(--text-primary);
   }
   .page-subtitle {
-    color: $text-tertiary;
+    color: var(--text-tertiary);
     font-size: $fs-sm;
   }
 }
