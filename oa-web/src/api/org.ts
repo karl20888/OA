@@ -19,7 +19,6 @@ export interface CompanyDTO {
 }
 export interface CompanyCreateReq {
   parentId?: number | null
-  compCode: string
   compName: string
   shortName?: string
   compType?: number
@@ -27,6 +26,7 @@ export interface CompanyCreateReq {
   address?: string
   contact?: string
   contactTel?: string
+  status?: number
   remark?: string
 }
 
@@ -49,11 +49,11 @@ export interface DeptDTO {
 export interface DeptCreateReq {
   companyId: number
   parentId?: number | null
-  deptCode: string
   deptName: string
   deptLevel?: number
   leaderId?: number
   leaderName?: string
+  status?: number
   remark?: string
 }
 
@@ -67,13 +67,11 @@ export interface PositionDTO {
   levelNo?: number | null
   parentId?: string | null
   status: number
+  children?: PositionDTO[]
 }
 export interface PositionCreateReq {
-  posCode: string
   posName: string
-  category?: string
   duty?: string
-  levelNo?: number
   parentId?: number
 }
 export interface PositionUpdateReq {
@@ -101,7 +99,6 @@ export interface RoleDTO {
   userCount: number
 }
 export interface RoleCreateReq {
-  roleCode: string
   roleName: string
   dataScope?: number
   remark?: string
@@ -190,6 +187,8 @@ export const orgApi = {
   removePositionUser(id: string, userId: number)     { return http.delete<any, { ok: boolean }>(`/org/positions/${id}/users/${userId}`) },
   positionPerms(id: string)                          { return http.get<any, string[]>(`/org/positions/${id}/perms`) },
   bindPositionPerms(id: string, permCodes: string[]) { return http.put<any, { ok: boolean }>(`/org/positions/${id}/perms`, { permCodes }) },
+  positionTree()                                     { return http.get<any, PositionDTO[]>('/org/positions/tree') },
+  movePosition(id: string, newParentId: number | null) { return http.post<any, { ok: boolean }>(`/org/positions/${id}/move`, { newParentId }) },
 
   // Role
   listRoles()                                        { return http.get<any, RoleDTO[]>('/org/roles') },
@@ -211,6 +210,8 @@ export const orgApi = {
   rolePerms(id: string)                              { return http.get<any, string[]>(`/org/roles/${id}/perms`) },
   roleUsers(id: string)                              { return http.get<any, RoleUserDTO[]>(`/org/roles/${id}/users`) },
   grantRole(id: string, permCodes: string[])         { return http.put<any, { ok: boolean }>(`/org/roles/${id}/perms`, { permCodes }) },
+  copyRolePerms(fromRoleId: number, toRoleIds: number[]) { return http.post<any, { ok: boolean }>('/org/roles/copy-perms', { fromRoleId, toRoleIds }) },
+  batchGrant(roleIds: number[], permCodes: string[]) { return http.post<any, { ok: boolean }>('/org/roles/batch-grant', { roleIds, permCodes }) },
   mePerms()                                          { return http.get<any, MeDTO>('/org/me/perms') },
 
   // 用户姓名批量（契约 C2，给流程/抄送显示人名用）

@@ -30,10 +30,12 @@ pub fn org_router(svc: OrgService) -> Router {
         .route("/depts/:id/move", post(move_dept)) // W3b 拖拽
         // positions（item4：层级 + 一岗多人/一人多岗 + 岗位绑权）
         .route("/positions", get(list_positions).post(create_position))
+        .route("/positions/tree", get(position_tree)) // item11 岗位树
         .route(
             "/positions/:id",
             axum::routing::put(update_position).delete(delete_position),
         )
+        .route("/positions/:id/move", post(move_position)) // item11 岗位拖拽
         .route(
             "/positions/:id/users",
             get(position_users).post(add_position_user),
@@ -52,6 +54,8 @@ pub fn org_router(svc: OrgService) -> Router {
             "/roles/:id",
             axum::routing::put(update_role).delete(delete_role),
         )
+        .route("/roles/copy-perms", post(copy_role_perms)) // item12 权限包复制
+        .route("/roles/batch-grant", post(batch_grant)) // item12 批量授权
         .route("/roles/:id/perms", get(role_perms).put(grant_role)) // W3b 授权
         .route("/roles/:id/users", get(role_users)) // 绑定用户明细
         // permissions
@@ -179,6 +183,24 @@ async fn create_position(
     req.validate()
         .map_err(|e| AppError::BadRequest(e.to_string()))?;
     Ok(ApiResponse::ok(svc.create_position(req, u.user_id).await?))
+}
+
+async fn position_tree(
+    State(svc): State<OrgService>,
+    _u: AuthUser,
+) -> AppResult<ApiResponse<Vec<PositionDTO>>> {
+    Ok(ApiResponse::ok(svc.position_tree().await?))
+}
+
+async fn move_position(
+    State(svc): State<OrgService>,
+    u: AuthUser,
+    Path(id): Path<i64>,
+    Json(req): Json<PositionMoveReq>,
+) -> AppResult<ApiResponse<serde_json::Value>> {
+    crate::repo::ensure_perm(svc.pool(), u.user_id, "org.position.write").await?;
+    svc.move_position(id, req.new_parent_id, u.user_id).await?;
+    Ok(ApiResponse::ok(serde_json::json!({ "ok": true })))
 }
 
 async fn delete_position(
@@ -361,6 +383,30 @@ async fn grant_role(
     req.validate()
         .map_err(|e| AppError::BadRequest(e.to_string()))?;
     svc.grant_role(id, req.perm_codes, u.user_id, &u.username)
+        .await?;
+    Ok(ApiResponse::ok(serde_json::json!({ "ok": true })))
+}
+
+// ─── Role 权限包复制 / 批量授权（item12）───
+
+async fn copy_role_perms(
+    State(svc): State<OrgService>,
+    u: AuthUser,
+    Json(req): Json<RolePermCopyReq>,
+) -> AppResult<ApiResponse<serde_json::Value>> {
+    crate::repo::ensure_perm(svc.pool(), u.user_id, "org.role.grant").await?;
+    svc.copy_role_perms(req.from_role_id, &req.to_role_ids, u.user_id, &u.username)
+        .await?;
+    Ok(ApiResponse::ok(serde_json::json!({ "ok": true })))
+}
+
+async fn batch_grant(
+    State(svc): State<OrgService>,
+    u: AuthUser,
+    Json(req): Json<BatchGrantReq>,
+) -> AppResult<ApiResponse<serde_json::Value>> {
+    crate::repo::ensure_perm(svc.pool(), u.user_id, "org.role.grant").await?;
+    svc.batch_grant(&req.role_ids, &req.perm_codes, u.user_id, &u.username)
         .await?;
     Ok(ApiResponse::ok(serde_json::json!({ "ok": true })))
 }

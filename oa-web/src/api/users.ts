@@ -22,6 +22,7 @@ export interface UserDTO {
   createdAt: string
   updatedAt: string
   roles: string[]
+  positionIds?: string[]
 }
 
 export interface UserListQuery {
@@ -50,6 +51,7 @@ export interface UserCreateReq {
   deptId?: number
   deptName?: string
   positionName?: string
+  positionIds?: number[]
   gender?: number
   expireDate?: string
   remark?: string
@@ -65,6 +67,7 @@ export interface UserUpdateReq {
   deptId?: number
   deptName?: string
   positionName?: string
+  positionIds?: number[]
   gender?: number
   expireDate?: string
   remark?: string

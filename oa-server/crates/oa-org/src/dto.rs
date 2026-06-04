@@ -50,8 +50,7 @@ impl From<CompanyRow> for CompanyDTO {
 #[serde(rename_all = "camelCase")]
 pub struct CompanyCreateReq {
     pub parent_id: Option<i64>,
-    #[validate(length(min = 2, max = 64))]
-    pub comp_code: String,
+    // comp_code 由后端自动生成（codegen::gen_company_code），前端不再传。
     #[validate(length(min = 1, max = 128))]
     pub comp_name: String,
     pub short_name: Option<String>,
@@ -74,6 +73,8 @@ pub struct CompanyUpdateReq {
     pub contact: Option<String>,
     pub contact_tel: Option<String>,
     pub remark: Option<String>,
+    /// 状态启停（item6）：1 启用 / 0 停用。None=不变。
+    pub status: Option<i64>,
 }
 
 // ───── Dept ─────
@@ -123,8 +124,7 @@ impl From<DeptRow> for DeptDTO {
 pub struct DeptCreateReq {
     pub company_id: i64,
     pub parent_id: Option<i64>,
-    #[validate(length(min = 2, max = 64))]
-    pub dept_code: String,
+    // dept_code 由后端自动生成（codegen::gen_dept_code），前端不再传。
     #[validate(length(min = 1, max = 128))]
     pub dept_name: String,
     #[serde(default = "default_level")]
@@ -144,6 +144,8 @@ pub struct DeptUpdateReq {
     pub leader_id: Option<i64>,
     pub leader_name: Option<String>,
     pub remark: Option<String>,
+    /// 状态启停（item6）：1 启用 / 0 停用。None=不变。
+    pub status: Option<i64>,
 }
 
 // ───── Position ─────
@@ -159,6 +161,9 @@ pub struct PositionDTO {
     pub level_no: Option<i64>,
     pub parent_id: Option<String>,
     pub status: i64,
+    /// 子岗位（构建岗位树时填充；扁平列表时为空，序列化省略）。item11。
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub children: Vec<PositionDTO>,
 }
 
 impl From<PositionRow> for PositionDTO {
@@ -172,6 +177,7 @@ impl From<PositionRow> for PositionDTO {
             level_no: r.level_no,
             parent_id: r.parent_id.map(|x| x.to_string()),
             status: r.status,
+            children: vec![],
         }
     }
 }
@@ -179,8 +185,7 @@ impl From<PositionRow> for PositionDTO {
 #[derive(Debug, Deserialize, Validate)]
 #[serde(rename_all = "camelCase")]
 pub struct PositionCreateReq {
-    #[validate(length(min = 2, max = 64))]
-    pub pos_code: String,
+    // pos_code 由后端自动生成（codegen::gen_position_code），前端不再传。
     #[validate(length(min = 1, max = 128))]
     pub pos_name: String,
     pub category: Option<String>,
@@ -243,8 +248,7 @@ pub struct RoleUserDTO {
 #[derive(Debug, Deserialize, Validate)]
 #[serde(rename_all = "camelCase")]
 pub struct RoleCreateReq {
-    #[validate(length(min = 2, max = 64))]
-    pub role_code: String,
+    // role_code 由后端自动生成（codegen::gen_role_code），前端不再传；既有角色 code 永不变。
     #[validate(length(min = 1, max = 128))]
     pub role_name: String,
     #[serde(default = "default_scope")]
@@ -314,6 +318,33 @@ pub struct DeptMoveReq {
 #[derive(Debug, Deserialize, Validate)]
 #[serde(rename_all = "camelCase")]
 pub struct RoleGrantReq {
+    pub perm_codes: Vec<String>,
+}
+
+// ───── Position move（item11 岗位树拖拽）─────
+
+#[derive(Debug, Deserialize, Validate)]
+#[serde(rename_all = "camelCase")]
+pub struct PositionMoveReq {
+    /// 新父岗位 id；null 表示移到顶级。
+    pub new_parent_id: Option<i64>,
+}
+
+// ───── Role 权限包复制 / 批量授权（item12）─────
+
+/// 把 from 角色的权限点整包复制到一批 to 角色（替换式）。
+#[derive(Debug, Deserialize, Validate)]
+#[serde(rename_all = "camelCase")]
+pub struct RolePermCopyReq {
+    pub from_role_id: i64,
+    pub to_role_ids: Vec<i64>,
+}
+
+/// 给一批角色统一授予同一组权限码（替换式）。
+#[derive(Debug, Deserialize, Validate)]
+#[serde(rename_all = "camelCase")]
+pub struct BatchGrantReq {
+    pub role_ids: Vec<i64>,
     pub perm_codes: Vec<String>,
 }
 

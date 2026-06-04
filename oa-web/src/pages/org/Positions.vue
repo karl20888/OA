@@ -7,8 +7,9 @@ import {
   type PositionUser,
   type PermissionDTO,
 } from '@/api/org'
+import UserSelect from '@/components/common/UserSelect.vue'
 
-// 岗位管理（item4）：类别/名称/职责/层级 + 一岗多人 + 岗位绑权（异动权限即时刷新）。
+// 岗位管理（item4）：树形岗位 + 拖拽调整父子 + 一岗多人 + 岗位绑权（异动权限即时刷新）。
 const positions = ref<PositionDTO[]>([])
 const perms = ref<PermissionDTO[]>([])
 const loading = ref(false)
@@ -16,7 +17,9 @@ const loading = ref(false)
 // 新增/编辑
 const dlg = ref(false)
 const editing = ref<PositionDTO | null>(null)
-const form = ref({ posCode: '', posName: '', category: '', duty: '', levelNo: undefined as number | undefined, parentId: undefined as number | undefined })
+const form = ref({ posName: '', duty: '' })
+// 新增子岗位时记录上级岗位 id（编辑/顶级新增为 undefined）。
+const parentId = ref<number | undefined>(undefined)
 
 // 岗位用户
 const userDlg = ref(false)
@@ -31,28 +34,22 @@ const checkedPerms = ref<string[]>([])
 async function load() {
   loading.value = true
   try {
-    positions.value = await orgApi.listPositions()
+    positions.value = await orgApi.positionTree()
     perms.value = await orgApi.listPermissions()
   } finally {
     loading.value = false
   }
 }
 
-function openCreate() {
+function openCreate(parent?: PositionDTO | null) {
   editing.value = null
-  form.value = { posCode: '', posName: '', category: '', duty: '', levelNo: undefined, parentId: undefined }
+  form.value = { posName: '', duty: '' }
+  parentId.value = parent ? Number(parent.id) : undefined
   dlg.value = true
 }
 function openEdit(p: PositionDTO) {
   editing.value = p
-  form.value = {
-    posCode: p.posCode,
-    posName: p.posName,
-    category: p.category ?? '',
-    duty: p.duty ?? '',
-    levelNo: p.levelNo ?? undefined,
-    parentId: p.parentId ? Number(p.parentId) : undefined,
-  }
+  form.value = { posName: p.posName, duty: p.duty ?? '' }
   dlg.value = true
 }
 async function save() {
@@ -60,13 +57,14 @@ async function save() {
     if (editing.value) {
       await orgApi.updatePosition(editing.value.id, {
         posName: form.value.posName,
-        category: form.value.category,
         duty: form.value.duty,
-        levelNo: form.value.levelNo,
-        parentId: form.value.parentId,
       })
     } else {
-      await orgApi.createPosition({ ...form.value })
+      await orgApi.createPosition({
+        posName: form.value.posName,
+        duty: form.value.duty || undefined,
+        parentId: parentId.value,
+      })
     }
     ElMessage.success('已保存')
     dlg.value = false
@@ -112,9 +110,31 @@ async function savePerms() {
   permDlg.value = false
 }
 
-function posName(id?: string | null) {
-  if (!id) return '—'
-  return positions.value.find((p) => p.id === id)?.posName ?? id
+// ── 拖拽调整父子关系 ──
+function allowDrop(draggingNode: any, dropNode: any, type: 'prev' | 'inner' | 'next') {
+  // 只允许"inner"（挂到节点下做子岗位）。
+  if (type !== 'inner') return false
+  if (draggingNode.data.id === dropNode.data.id) return false
+  // 不允许把岗位挂到自己的子孙下。
+  const isDescendant = (root: PositionDTO, targetId: string): boolean => {
+    if (!root.children?.length) return false
+    return root.children.some((c) => c.id === targetId || isDescendant(c, targetId))
+  }
+  if (isDescendant(draggingNode.data, dropNode.data.id)) return false
+  return true
+}
+
+async function onDrop(draggingNode: any, dropNode: any) {
+  const movedId = draggingNode.data.id as string
+  const newParent = dropNode.data as PositionDTO
+  try {
+    await orgApi.movePosition(movedId, Number(newParent.id))
+    ElMessage.success(`已把「${draggingNode.data.posName}」挪到「${newParent.posName}」下`)
+    load()
+  } catch {
+    // 失败时重新加载恢复原结构。
+    load()
+  }
 }
 
 onMounted(load)
@@ -126,91 +146,88 @@ onMounted(load)
       <h3>岗位管理</h3>
       <el-button
         type="primary"
-        @click="openCreate"
+        @click="openCreate(null)"
       >
         新增岗位
       </el-button>
     </div>
-    <el-table
+    <div
       v-loading="loading"
-      :data="positions"
-      stripe
-      border
-      size="small"
+      class="oa-card"
     >
-      <el-table-column
-        prop="posCode"
-        label="编码"
-        width="120"
-      />
-      <el-table-column
-        prop="posName"
-        label="岗位名称"
-        width="150"
-      />
-      <el-table-column
-        prop="category"
-        label="类别"
-        width="120"
-      />
-      <el-table-column
-        prop="duty"
-        label="职责"
-        show-overflow-tooltip
-      />
-      <el-table-column
-        prop="levelNo"
-        label="层级"
-        width="70"
-      />
-      <el-table-column
-        label="上级岗位"
-        width="130"
+      <div class="tip">
+        💡 <strong>提示</strong>：直接拖拽岗位节点可调整上下级关系
+      </div>
+      <el-tree
+        :data="positions"
+        :props="{ label: 'posName', children: 'children' }"
+        default-expand-all
+        node-key="id"
+        :indent="22"
+        class="pos-tree"
+        draggable
+        :allow-drop="allowDrop"
+        @node-drop="onDrop"
       >
-        <template #default="{ row }">
-          {{ posName(row.parentId) }}
+        <template #default="{ data }">
+          <div class="tree-row">
+            <div class="tr-info">
+              <span class="tr-name">{{ data.posName }}</span>
+              <span
+                v-if="data.duty"
+                class="tr-duty"
+              >{{ data.duty }}</span>
+            </div>
+            <div class="tr-actions">
+              <el-button
+                size="small"
+                link
+                type="primary"
+                @click.stop="openCreate(data)"
+              >
+                新增子岗位
+              </el-button>
+              <el-button
+                size="small"
+                link
+                type="primary"
+                @click.stop="openEdit(data)"
+              >
+                编辑
+              </el-button>
+              <el-button
+                size="small"
+                link
+                type="primary"
+                @click.stop="openUsers(data)"
+              >
+                人员
+              </el-button>
+              <el-button
+                size="small"
+                link
+                type="primary"
+                @click.stop="openPerms(data)"
+              >
+                权限
+              </el-button>
+              <el-button
+                size="small"
+                link
+                type="danger"
+                @click.stop="del(data)"
+              >
+                删除
+              </el-button>
+            </div>
+          </div>
         </template>
-      </el-table-column>
-      <el-table-column
-        label="操作"
-        width="280"
-      >
-        <template #default="{ row }">
-          <el-button
-            link
-            type="primary"
-            size="small"
-            @click="openEdit(row)"
-          >
-            编辑
-          </el-button>
-          <el-button
-            link
-            type="primary"
-            size="small"
-            @click="openUsers(row)"
-          >
-            人员
-          </el-button>
-          <el-button
-            link
-            type="primary"
-            size="small"
-            @click="openPerms(row)"
-          >
-            权限
-          </el-button>
-          <el-button
-            link
-            type="danger"
-            size="small"
-            @click="del(row)"
-          >
-            删除
-          </el-button>
-        </template>
-      </el-table-column>
-    </el-table>
+      </el-tree>
+      <el-empty
+        v-if="!loading && positions.length === 0"
+        description="暂无岗位"
+      />
+    </div>
 
     <!-- 新增/编辑 -->
     <el-dialog
@@ -219,44 +236,14 @@ onMounted(load)
       width="460"
     >
       <el-form label-width="80">
-        <el-form-item label="编码">
-          <el-input
-            v-model="form.posCode"
-            :disabled="!!editing"
-          />
-        </el-form-item>
         <el-form-item label="名称">
           <el-input v-model="form.posName" />
-        </el-form-item>
-        <el-form-item label="类别">
-          <el-input v-model="form.category" />
         </el-form-item>
         <el-form-item label="职责">
           <el-input
             v-model="form.duty"
             type="textarea"
           />
-        </el-form-item>
-        <el-form-item label="层级">
-          <el-input-number
-            v-model="form.levelNo"
-            :min="1"
-          />
-        </el-form-item>
-        <el-form-item label="上级岗位">
-          <el-select
-            v-model="form.parentId"
-            clearable
-            placeholder="无（顶级）"
-          >
-            <el-option
-              v-for="p in positions"
-              :key="p.id"
-              :label="p.posName"
-              :value="Number(p.id)"
-              :disabled="editing?.id === p.id"
-            />
-          </el-select>
         </el-form-item>
       </el-form>
       <template #footer>
@@ -279,10 +266,9 @@ onMounted(load)
       width="460"
     >
       <div class="add-user">
-        <el-input-number
+        <UserSelect
           v-model="addUid"
-          :min="1"
-          placeholder="用户 id"
+          placeholder="搜索并指派用户"
         />
         <el-button
           type="primary"
@@ -367,6 +353,57 @@ onMounted(load)
   justify-content: space-between;
   align-items: center;
   margin-bottom: 12px;
+}
+.tip {
+  margin: 12px 16px 0;
+  padding: 10px 14px;
+  background: linear-gradient(135deg, #dbeafe 0%, #fef3c7 100%);
+  border-radius: 8px;
+  font-size: 13px;
+  color: #4b5563;
+}
+.tip strong {
+  color: #1f2937;
+}
+.pos-tree {
+  padding: 12px 16px;
+}
+.pos-tree :deep(.el-tree-node__content) {
+  height: 40px;
+}
+.pos-tree :deep(.el-tree-node__content):hover .tr-actions {
+  opacity: 1;
+}
+.tree-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex: 1;
+  padding-right: 12px;
+}
+.tr-info {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: 1;
+  min-width: 0;
+}
+.tr-name {
+  color: #1f2937;
+  font-weight: 500;
+}
+.tr-duty {
+  color: #9ca3af;
+  font-size: 12px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.tr-actions {
+  display: flex;
+  gap: 4px;
+  opacity: 0;
+  transition: opacity 0.15s ease;
 }
 .add-user {
   display: flex;

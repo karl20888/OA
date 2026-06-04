@@ -71,12 +71,6 @@
               </el-icon>
               <span class="tr-name">{{ data.deptName }}</span>
               <el-tag
-                size="small"
-                effect="plain"
-              >
-                {{ data.deptCode }}
-              </el-tag>
-              <el-tag
                 v-if="data.leaderName"
                 size="small"
                 type="success"
@@ -107,21 +101,14 @@
               >
                 编辑
               </el-button>
-              <el-popconfirm
-                title="确认删除？（仅当无子部门且无员工）"
-                @confirm="del(data)"
+              <el-button
+                size="small"
+                link
+                type="danger"
+                @click.stop="del(data)"
               >
-                <template #reference>
-                  <el-button
-                    size="small"
-                    link
-                    type="danger"
-                    @click.stop
-                  >
-                    删除
-                  </el-button>
-                </template>
-              </el-popconfirm>
+                删除
+              </el-button>
             </div>
           </div>
         </template>
@@ -151,25 +138,25 @@
           <span>{{ form.parentName || '（顶级部门）' }}</span>
         </el-form-item>
         <el-form-item
-          v-if="!editId"
-          label="部门编码"
-          prop="deptCode"
-        >
-          <el-input
-            v-model="form.deptCode"
-            placeholder="全公司唯一，例 RD-MOBILE"
-          />
-        </el-form-item>
-        <el-form-item
           label="部门名"
           prop="deptName"
         >
           <el-input v-model="form.deptName" />
         </el-form-item>
         <el-form-item label="负责人">
-          <el-input
-            v-model="form.leaderName"
-            placeholder="负责人姓名"
+          <UserSelect
+            v-model="form.leaderId"
+            :initial-options="leaderInit"
+            placeholder="搜索并选择负责人"
+          />
+        </el-form-item>
+        <el-form-item label="状态">
+          <el-switch
+            v-model="form.status"
+            :active-value="1"
+            :inactive-value="0"
+            active-text="启用"
+            inactive-text="禁用"
           />
         </el-form-item>
         <el-form-item label="备注">
@@ -198,9 +185,10 @@
 
 <script setup lang="ts">
 import { ref, reactive, computed, onActivated } from 'vue'
-import { ElMessage, type FormInstance, type FormRules } from 'element-plus'
+import { ElMessage, ElMessageBox, type FormInstance, type FormRules } from 'element-plus'
 import { Plus, Refresh, OfficeBuilding } from '@element-plus/icons-vue'
 import { orgApi, type CompanyDTO, type DeptDTO } from '@/api/org'
+import UserSelect from '@/components/common/UserSelect.vue'
 
 const loading = ref(false)
 const companies = ref<CompanyDTO[]>([])
@@ -239,23 +227,24 @@ const submitting = ref(false)
 const form = reactive({
   parentId: null as number | null,
   parentName: '',
-  deptCode: '',
   deptName: '',
-  leaderName: '',
+  leaderId: null as number | null,
   remark: '',
+  status: 1,
 })
+const leaderInit = ref<Array<{ value: number; label: string }>>([])
 const formTitle = computed(() => editId.value ? '编辑部门' : (form.parentId ? '新增子部门' : '新增根部门'))
 const rules: FormRules = {
-  deptCode: [{ required: true, min: 2, max: 64, message: '2-64 位', trigger: 'blur' }],
   deptName: [{ required: true, min: 1, max: 128, message: '必填', trigger: 'blur' }],
 }
 
 function openCreate(parent: DeptDTO | null) {
   editId.value = ''
+  leaderInit.value = []
   Object.assign(form, {
     parentId: parent ? Number(parent.id) : null,
     parentName: parent?.deptName || '',
-    deptCode: '', deptName: '', leaderName: '', remark: '',
+    deptName: '', leaderId: null, remark: '', status: 1,
   })
   formOpen.value = true
 }
@@ -265,11 +254,12 @@ function openEdit(d: DeptDTO) {
   Object.assign(form, {
     parentId: d.parentId ? Number(d.parentId) : null,
     parentName: '',
-    deptCode: d.deptCode,
     deptName: d.deptName,
-    leaderName: d.leaderName || '',
+    leaderId: d.leaderId ? Number(d.leaderId) : null,
     remark: '',
+    status: d.status,
   })
+  leaderInit.value = d.leaderId ? [{ value: Number(d.leaderId), label: d.leaderName || ('#' + d.leaderId) }] : []
   formOpen.value = true
 }
 
@@ -281,7 +271,8 @@ async function submit() {
     if (editId.value) {
       await orgApi.updateDept(editId.value, {
         deptName: form.deptName,
-        leaderName: form.leaderName || undefined,
+        leaderId: form.leaderId ?? undefined,
+        status: form.status,
         remark: form.remark || undefined,
       })
       ElMessage.success('已保存')
@@ -289,10 +280,10 @@ async function submit() {
       await orgApi.createDept({
         companyId: companyId.value,
         parentId: form.parentId ?? undefined,
-        deptCode: form.deptCode,
         deptName: form.deptName,
         deptLevel: form.parentId ? 2 : 1,
-        leaderName: form.leaderName || undefined,
+        leaderId: form.leaderId ?? undefined,
+        status: form.status,
         remark: form.remark || undefined,
       })
       ElMessage.success(`已创建部门 ${form.deptName}`)
@@ -303,6 +294,9 @@ async function submit() {
 }
 
 async function del(d: DeptDTO) {
+  try {
+    await ElMessageBox.confirm(`确认删除部门「${d.deptName}」？此操作不可恢复`, '删除确认', { type: 'warning', confirmButtonText: '确认删除', cancelButtonText: '取消' })
+  } catch { return }
   await orgApi.deleteDept(d.id)
   ElMessage.success(`已删除 ${d.deptName}`)
   reload()

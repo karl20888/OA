@@ -26,6 +26,18 @@
           >
             刷新
           </el-button>
+          <el-button
+            :icon="CopyDocument"
+            @click="openCopy"
+          >
+            复制权限
+          </el-button>
+          <el-button
+            :disabled="!selectedRoles.length"
+            @click="openBatch"
+          >
+            批量授权（{{ selectedRoles.length }}）
+          </el-button>
         </div>
         <div class="tb-right muted">
           共 {{ roles.length }} 个角色，{{ totalUsers }} 个用户绑定
@@ -36,7 +48,13 @@
         v-loading="loading"
         :data="roles"
         stripe
+        @selection-change="(v: RoleDTO[]) => (selectedRoles = v)"
       >
+        <el-table-column
+          type="selection"
+          width="46"
+          :selectable="(r: RoleDTO) => r.roleCode !== 'super_admin'"
+        />
         <el-table-column
           label="角色"
           min-width="220"
@@ -150,21 +168,15 @@
             >
               编辑
             </el-button>
-            <el-popconfirm
-              title="确认删除？（内置角色 / 有用户绑定 不可删）"
-              @confirm="del(row)"
+            <el-button
+              size="small"
+              link
+              type="danger"
+              :disabled="row.isBuiltin || row.userCount > 0"
+              @click="del(row)"
             >
-              <template #reference>
-                <el-button
-                  size="small"
-                  link
-                  type="danger"
-                  :disabled="row.isBuiltin || row.userCount > 0"
-                >
-                  删除
-                </el-button>
-              </template>
-            </el-popconfirm>
+              删除
+            </el-button>
           </template>
         </el-table-column>
       </el-table>
@@ -305,16 +317,6 @@
         label-width="92px"
       >
         <el-form-item
-          v-if="!editId"
-          label="角色编码"
-          prop="roleCode"
-        >
-          <el-input
-            v-model="form.roleCode"
-            placeholder="英文 / 下划线，全局唯一"
-          />
-        </el-form-item>
-        <el-form-item
           label="角色名称"
           prop="roleName"
         >
@@ -354,13 +356,118 @@
         </el-button>
       </template>
     </el-dialog>
+
+    <!-- 复制权限包 弹窗 -->
+    <el-dialog
+      v-model="copyOpen"
+      title="复制权限包"
+      width="520px"
+      destroy-on-close
+    >
+      <el-form label-width="92px">
+        <el-form-item label="源角色">
+          <el-select
+            v-model="copyFrom"
+            placeholder="源角色"
+            style="width:100%"
+          >
+            <el-option
+              v-for="r in roles"
+              :key="r.id"
+              :value="Number(r.id)"
+              :label="r.roleName"
+            />
+          </el-select>
+        </el-form-item>
+        <el-form-item label="复制到">
+          <el-select
+            v-model="copyTo"
+            multiple
+            placeholder="复制到（可多选）"
+            style="width:100%"
+          >
+            <el-option
+              v-for="r in roles.filter(x => Number(x.id) !== copyFrom && x.roleCode !== 'super_admin')"
+              :key="r.id"
+              :value="Number(r.id)"
+              :label="r.roleName"
+            />
+          </el-select>
+        </el-form-item>
+        <div class="muted">
+          将把源角色的全部权限点覆盖复制到所选目标角色。
+        </div>
+      </el-form>
+      <template #footer>
+        <el-button @click="copyOpen = false">
+          取消
+        </el-button>
+        <el-button
+          type="primary"
+          :loading="copySubmitting"
+          :disabled="!copyFrom || !copyTo.length"
+          @click="submitCopy"
+        >
+          确定
+        </el-button>
+      </template>
+    </el-dialog>
+
+    <!-- 批量授权 弹窗 -->
+    <el-dialog
+      v-model="batchOpen"
+      :title="`批量授权（${selectedRoles.length} 个角色）`"
+      width="640px"
+      destroy-on-close
+    >
+      <div class="grant-meta">
+        <span class="muted">勾选下列权限点，将统一授予所选 {{ selectedRoles.length }} 个角色（覆盖式）</span>
+      </div>
+      <el-tree
+        ref="batchTreeRef"
+        :data="permTree"
+        :props="{ label: 'permName', children: 'children' }"
+        node-key="permCode"
+        show-checkbox
+        check-strictly
+        default-expand-all
+        class="grant-tree"
+      >
+        <template #default="{ data }">
+          <span class="perm-node">
+            <el-tag
+              size="small"
+              :type="permTagType(data.permType)"
+              effect="plain"
+              class="perm-type"
+            >
+              {{ permTypeText[data.permType] }}
+            </el-tag>
+            {{ data.permName }}
+            <code class="perm-code">{{ data.permCode }}</code>
+          </span>
+        </template>
+      </el-tree>
+      <template #footer>
+        <el-button @click="batchOpen = false">
+          取消
+        </el-button>
+        <el-button
+          type="primary"
+          :loading="batchSubmitting"
+          @click="submitBatch"
+        >
+          确定
+        </el-button>
+      </template>
+    </el-dialog>
   </div>
 </template>
 
 <script setup lang="ts">
 import { ref, reactive, computed, onActivated } from 'vue'
-import { ElMessage, type FormInstance, type FormRules } from 'element-plus'
-import { Plus, Refresh, Avatar, UserFilled, DataAnalysis } from '@element-plus/icons-vue'
+import { ElMessage, ElMessageBox, type FormInstance, type FormRules } from 'element-plus'
+import { Plus, Refresh, Avatar, UserFilled, DataAnalysis, CopyDocument } from '@element-plus/icons-vue'
 import { orgApi, dataScopeText, permTypeText, type RoleDTO, type PermissionDTO, type RoleUserDTO } from '@/api/org'
 
 const loading = ref(false)
@@ -384,17 +491,16 @@ const formOpen = ref(false)
 const editId = ref<string>('')
 const formRef = ref<FormInstance>()
 const submitting = ref(false)
-const form = reactive({ roleCode: '', roleName: '', dataScope: 1, remark: '' })
+const form = reactive({ roleName: '', dataScope: 1, remark: '' })
 const rules: FormRules = {
-  roleCode: [{ required: true, min: 2, max: 64, message: '2-64 位英文', trigger: 'blur' }],
   roleName: [{ required: true, min: 1, max: 128, message: '必填', trigger: 'blur' }],
 }
-function clear() { Object.assign(form, { roleCode: '', roleName: '', dataScope: 1, remark: '' }) }
+function clear() { Object.assign(form, { roleName: '', dataScope: 1, remark: '' }) }
 function openCreate() { editId.value = ''; clear(); formOpen.value = true }
 function openEdit(r: RoleDTO) {
   editId.value = r.id
   Object.assign(form, {
-    roleCode: r.roleCode, roleName: r.roleName, dataScope: r.dataScope, remark: r.remark || '',
+    roleName: r.roleName, dataScope: r.dataScope, remark: r.remark || '',
   })
   formOpen.value = true
 }
@@ -417,6 +523,9 @@ async function submit() {
   } finally { submitting.value = false }
 }
 async function del(r: RoleDTO) {
+  try {
+    await ElMessageBox.confirm(`确认删除角色「${r.roleName}」？此操作不可恢复`, '删除确认', { type: 'warning', confirmButtonText: '确认删除', cancelButtonText: '取消' })
+  } catch { return }
   await orgApi.deleteRole(r.id)
   ElMessage.success(`已删除 ${r.roleName}`)
   reload()
@@ -469,6 +578,50 @@ async function submitGrant() {
     grantOpen.value = false
   } finally {
     grantSubmitting.value = false
+  }
+}
+
+// ── 权限包复制 ──
+const copyOpen = ref(false)
+const copyFrom = ref<number>(0)
+const copyTo = ref<number[]>([])
+const copySubmitting = ref(false)
+function openCopy() {
+  copyFrom.value = 0
+  copyTo.value = []
+  copyOpen.value = true
+}
+async function submitCopy() {
+  if (!copyFrom.value || !copyTo.value.length) return
+  copySubmitting.value = true
+  try {
+    await orgApi.copyRolePerms(copyFrom.value, copyTo.value)
+    ElMessage.success(`已复制权限到 ${copyTo.value.length} 个角色`)
+    copyOpen.value = false
+  } finally {
+    copySubmitting.value = false
+  }
+}
+
+// ── 批量授权 ──
+const batchOpen = ref(false)
+const selectedRoles = ref<RoleDTO[]>([])
+const batchTreeRef = ref<any>(null)
+const batchSubmitting = ref(false)
+async function openBatch() {
+  if (!selectedRoles.value.length) return
+  if (permTree.value.length === 0) permTree.value = await orgApi.permissionTree()
+  batchOpen.value = true
+}
+async function submitBatch() {
+  const codes: string[] = batchTreeRef.value?.getCheckedKeys() || []
+  batchSubmitting.value = true
+  try {
+    await orgApi.batchGrant(selectedRoles.value.map(r => Number(r.id)), codes)
+    ElMessage.success(`已为 ${selectedRoles.value.length} 个角色批量授予 ${codes.length} 个权限点`)
+    batchOpen.value = false
+  } finally {
+    batchSubmitting.value = false
   }
 }
 

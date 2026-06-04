@@ -4,6 +4,7 @@
 //! - W3b 权限点 + 数据范围
 //! - W4 后段 委托表（apply_delegations + delegate_router）
 pub mod audit;
+pub mod codegen;
 pub mod delegate;
 pub mod dto;
 pub mod entity;

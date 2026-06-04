@@ -273,22 +273,16 @@
                     启用
                   </el-button>
                 </template>
-                <el-popconfirm
+                <el-button
                   v-if="auth.hasPerm('org.user.delete')"
-                  title="确认注销？"
-                  @confirm="del(row)"
+                  size="small"
+                  link
+                  type="danger"
+                  :disabled="row.isAdmin"
+                  @click="del(row)"
                 >
-                  <template #reference>
-                    <el-button
-                      size="small"
-                      link
-                      type="danger"
-                      :disabled="row.isAdmin"
-                    >
-                      注销
-                    </el-button>
-                  </template>
-                </el-popconfirm>
+                  注销
+                </el-button>
               </template>
             </el-table-column>
           </el-table>
@@ -354,23 +348,50 @@
         <el-form-item label="真实姓名">
           <el-input v-model="form.realName" />
         </el-form-item>
-        <el-form-item label="手机">
+        <el-form-item
+          label="手机"
+          prop="mobile"
+        >
           <el-input
             v-model="form.mobile"
             placeholder="11 位手机号"
           />
         </el-form-item>
-        <el-form-item label="邮箱">
+        <el-form-item
+          label="邮箱"
+          prop="email"
+        >
           <el-input v-model="form.email" />
         </el-form-item>
         <el-form-item label="部门">
-          <el-input
-            v-model="form.deptName"
-            placeholder="部门名称（v0.3 改组织树选择）"
-          />
+          <OrgTreeSelect v-model="form.deptId" />
         </el-form-item>
         <el-form-item label="岗位">
-          <el-input v-model="form.positionName" />
+          <el-select
+            v-model="form.positionIds"
+            multiple
+            filterable
+            collapse-tags
+            placeholder="可多岗（可选）"
+            style="width: 100%"
+          >
+            <el-option
+              v-for="p in positionOpts"
+              :key="p.id"
+              :label="p.posName"
+              :value="Number(p.id)"
+            />
+          </el-select>
+        </el-form-item>
+        <el-form-item label="账号有效期">
+          <el-date-picker
+            v-model="form.expireDate"
+            type="date"
+            value-format="YYYY-MM-DD"
+            placeholder="留空=永久"
+            clearable
+            style="width: 100%"
+          />
         </el-form-item>
         <el-form-item label="角色">
           <el-select
@@ -449,11 +470,12 @@
 
 <script setup lang="ts">
 import { reactive, ref, onActivated, watch } from 'vue'
-import { ElMessage, type FormInstance, type FormRules } from 'element-plus'
+import { ElMessage, ElMessageBox, type FormInstance, type FormRules } from 'element-plus'
 import { Search, Refresh, Plus, Upload, Download, Phone } from '@element-plus/icons-vue'
 import { userApi, type UserDTO } from '@/api/users'
-import { orgApi, type DeptDTO, type RoleDTO } from '@/api/org'
+import { orgApi, type DeptDTO, type RoleDTO, type PositionDTO } from '@/api/org'
 import { useAuthStore } from '@/stores/auth'
+import OrgTreeSelect from '@/components/common/OrgTreeSelect.vue'
 
 const auth = useAuthStore()
 const treeKw = ref('')
@@ -468,6 +490,7 @@ interface DeptNode {
 }
 const deptTree = ref<DeptNode[]>([{ id: 0, name: '天行集团（全部）', children: [] }])
 const roleOptions = ref<RoleDTO[]>([])
+const positionOpts = ref<PositionDTO[]>([])
 
 function deptToNode(d: DeptDTO): DeptNode {
   return {
@@ -478,9 +501,14 @@ function deptToNode(d: DeptDTO): DeptNode {
 }
 
 async function loadOrgRefs() {
-  const [tree, roles] = await Promise.all([orgApi.deptTree(1), orgApi.listRoles()])
+  const [tree, roles, positions] = await Promise.all([
+    orgApi.deptTree(1),
+    orgApi.listRoles(),
+    orgApi.listPositions(),
+  ])
   deptTree.value = [{ id: 0, name: '天行集团（全部）', children: tree.map(deptToNode) }]
   roleOptions.value = roles
+  positionOpts.value = positions
 }
 
 function roleLabel(code: string) {
@@ -531,20 +559,35 @@ const editingId = ref<string>('')
 const form = reactive({
   username: '', password: '', nickname: '',
   realName: '', mobile: '', email: '',
-  deptName: '', positionName: '',
+  deptId: null as string | null,
+  positionIds: [] as number[],
+  expireDate: '',
   roleCodes: [] as string[],
 })
 const formRules: FormRules = {
   username: [{ required: true, min: 2, max: 64, message: '2-64 位', trigger: 'blur' }],
   password: [{ required: true, min: 6, max: 128, message: '≥ 6 位', trigger: 'blur' }],
   nickname: [{ required: true, min: 1, max: 64, message: '必填', trigger: 'blur' }],
+  mobile: [
+    {
+      // 空 或 含脱敏掩码 '*' 时跳过校验，否则必须是 11 位手机号。
+      validator: (_rule, value: string, callback: (err?: Error) => void) => {
+        if (!value || value.includes('*') || /^1[3-9]\d{9}$/.test(value)) callback()
+        else callback(new Error('请输入 11 位手机号'))
+      },
+      trigger: 'blur',
+    },
+  ],
+  email: [{ type: 'email', message: '邮箱格式不正确', trigger: 'blur' }],
 }
 
 function clearForm() {
   Object.assign(form, {
     username: '', password: '', nickname: '',
     realName: '', mobile: '', email: '',
-    deptName: '', positionName: '',
+    deptId: null,
+    positionIds: [],
+    expireDate: '',
     roleCodes: [],
   })
 }
@@ -566,8 +609,9 @@ function openEdit(row: UserDTO) {
     realName: row.realName || '',
     mobile: row.mobile || '',
     email: row.email || '',
-    deptName: row.deptName || '',
-    positionName: row.positionName || '',
+    deptId: row.deptId || null,
+    positionIds: (row.positionIds || []).map(Number),
+    expireDate: row.expireDate || '',
     roleCodes: [...row.roles],
   })
   formOpen.value = true
@@ -586,8 +630,9 @@ async function submitForm() {
         realName: form.realName || undefined,
         mobile: form.mobile || undefined,
         email: form.email || undefined,
-        deptName: form.deptName || undefined,
-        positionName: form.positionName || undefined,
+        deptId: form.deptId ? Number(form.deptId) : undefined,
+        positionIds: form.positionIds,
+        expireDate: form.expireDate || '',
         roleCodes: form.roleCodes,
       })
       ElMessage.success(`已创建用户 ${form.username}`)
@@ -597,8 +642,9 @@ async function submitForm() {
         realName: form.realName || undefined,
         mobile: form.mobile || undefined,
         email: form.email || undefined,
-        deptName: form.deptName || undefined,
-        positionName: form.positionName || undefined,
+        deptId: form.deptId ? Number(form.deptId) : undefined,
+        positionIds: form.positionIds,
+        expireDate: form.expireDate || '',
         roleCodes: form.roleCodes,
       })
       ElMessage.success('已保存修改')
@@ -650,9 +696,16 @@ async function toggleStatus(row: UserDTO, kind: 'enable' | 'disable') {
 }
 
 async function del(row: UserDTO) {
-  await userApi.remove(row.id)
-  ElMessage.success(`已注销 ${row.nickname}`)
-  reload()
+  await ElMessageBox.confirm(
+    `确认注销用户「${row.nickname}」？此操作不可撤销。`,
+    '注销用户',
+    { type: 'warning', confirmButtonText: '确认注销', cancelButtonText: '取消' },
+  ).catch(() => 'cancel').then(async (r) => {
+    if (r === 'cancel') return
+    await userApi.remove(row.id)
+    ElMessage.success(`已注销 ${row.nickname}`)
+    reload()
+  })
 }
 
 onActivated(async () => {

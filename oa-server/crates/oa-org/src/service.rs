@@ -38,11 +38,12 @@ impl OrgService {
         req: CompanyCreateReq,
         creator_id: i64,
     ) -> AppResult<CompanyDTO> {
+        let comp_code = crate::codegen::gen_company_code();
         let id = repo::insert_company(
             &self.pool,
             NewCompany {
                 parent_id: req.parent_id,
-                comp_code: &req.comp_code,
+                comp_code: &comp_code,
                 comp_name: &req.comp_name,
                 short_name: req.short_name.as_deref(),
                 comp_type: req.comp_type,
@@ -75,6 +76,7 @@ impl OrgService {
                 contact: req.contact.as_deref(),
                 contact_tel: req.contact_tel.as_deref(),
                 remark: req.remark.as_deref(),
+                status: req.status,
                 updater_id,
             },
         )
@@ -104,16 +106,22 @@ impl OrgService {
     }
 
     pub async fn create_dept(&self, req: DeptCreateReq, creator_id: i64) -> AppResult<DeptDTO> {
+        let dept_code = crate::codegen::gen_dept_code();
+        // item9 部门负责人姓名回填：传了 leader_id 则查 sys_user 的 nickname/real_name 覆盖，
+        // 否则用请求里手填的 leader_name（兼容）。
+        let leader_name = self
+            .resolve_leader_name(req.leader_id, req.leader_name.clone())
+            .await?;
         let id = repo::insert_dept(
             &self.pool,
             NewDept {
                 company_id: req.company_id,
                 parent_id: req.parent_id,
-                dept_code: &req.dept_code,
+                dept_code: &dept_code,
                 dept_name: &req.dept_name,
                 dept_level: req.dept_level,
                 leader_id: req.leader_id,
-                leader_name: req.leader_name.as_deref(),
+                leader_name: leader_name.as_deref(),
                 remark: req.remark.as_deref(),
                 creator_id,
             },
@@ -122,20 +130,40 @@ impl OrgService {
         Ok(repo::find_dept(&self.pool, id).await?.unwrap().into())
     }
 
+    /// item9 负责人姓名解析：有 leader_id 则查库取 nickname/real_name；否则回退手填值。
+    async fn resolve_leader_name(
+        &self,
+        leader_id: Option<i64>,
+        fallback: Option<String>,
+    ) -> AppResult<Option<String>> {
+        if let Some(lid) = leader_id {
+            if let Some(name) = repo::user_display_name(&self.pool, lid).await? {
+                return Ok(Some(name));
+            }
+        }
+        Ok(fallback)
+    }
+
     pub async fn update_dept(
         &self,
         id: i64,
         req: DeptUpdateReq,
         updater_id: i64,
     ) -> AppResult<DeptDTO> {
+        // item9：传了 leader_id 则按其 nickname/real_name 回填 leader_name；
+        // 没传 leader_id 时回退手填值（None → COALESCE 保留原负责人名，不被清空）。
+        let leader_name = self
+            .resolve_leader_name(req.leader_id, req.leader_name.clone())
+            .await?;
         repo::update_dept(
             &self.pool,
             id,
             UpdateDept {
                 dept_name: req.dept_name.as_deref(),
                 leader_id: req.leader_id,
-                leader_name: req.leader_name.as_deref(),
+                leader_name: leader_name.as_deref(),
                 remark: req.remark.as_deref(),
+                status: req.status,
                 updater_id,
             },
         )
@@ -174,10 +202,11 @@ impl OrgService {
         req: PositionCreateReq,
         creator_id: i64,
     ) -> AppResult<PositionDTO> {
+        let pos_code = crate::codegen::gen_position_code();
         let id = repo::insert_position(
             &self.pool,
             NewPosition {
-                pos_code: &req.pos_code,
+                pos_code: &pos_code,
                 pos_name: &req.pos_name,
                 category: req.category.as_deref(),
                 duty: req.duty.as_deref(),
@@ -216,6 +245,43 @@ impl OrgService {
         repo::delete_position(&self.pool, id, operator_id).await
     }
 
+    /// 岗位树（item11）：取全部岗位按 parent_id 建树。
+    pub async fn position_tree(&self) -> AppResult<Vec<PositionDTO>> {
+        let flat = self.list_positions().await?;
+        Ok(build_position_tree(flat))
+    }
+
+    /// 岗位移动（item11）：自环/子孙检测后仅改 parent_id。
+    /// 子孙检测向上遍历 new_parent 的祖先链：若链上遇到 id 自己，则说明会成环，拒绝。
+    pub async fn move_position(
+        &self,
+        id: i64,
+        new_parent_id: Option<i64>,
+        operator_id: i64,
+    ) -> AppResult<()> {
+        if let Some(pid) = new_parent_id {
+            if pid == id {
+                return Err(oa_common::AppError::Business(
+                    "不能把岗位挂到自己下面".into(),
+                ));
+            }
+            // 向上遍历 new_parent 的祖先：若任一祖先 == id，则 new_parent 是 id 的子孙，会成环。
+            let mut cur = Some(pid);
+            let mut guard = 0;
+            while let Some(c) = cur {
+                if c == id {
+                    return Err(oa_common::AppError::Business("不能挂到自己的子孙下".into()));
+                }
+                guard += 1;
+                if guard > 1000 {
+                    break; // 防御已存在的脏环数据，避免死循环
+                }
+                cur = repo::position_parent_id(&self.pool, c).await?;
+            }
+        }
+        repo::move_position(&self.pool, id, new_parent_id, operator_id).await
+    }
+
     // ───── 岗位-用户 / 岗位-权限 ─────
 
     pub async fn add_user_position(&self, position_id: i64, user_id: i64) -> AppResult<()> {
@@ -243,6 +309,35 @@ impl OrgService {
         perm_codes: Vec<String>,
     ) -> AppResult<()> {
         repo::replace_position_perms(&self.pool, position_id, &perm_codes).await
+    }
+
+    /// 替换式设置用户岗位（item10 一人多岗）。供 oa-system 用户创建/更新时调用。
+    pub async fn replace_user_positions(
+        &self,
+        user_id: i64,
+        position_ids: &[i64],
+    ) -> AppResult<()> {
+        repo::replace_user_positions(&self.pool, user_id, position_ids).await
+    }
+
+    /// 用户的岗位 id 列表（一人多岗）。供 oa-system 详情/列表回填 positionIds。
+    pub async fn positions_of_user(&self, user_id: i64) -> AppResult<Vec<i64>> {
+        repo::positions_of_user(&self.pool, user_id).await
+    }
+
+    /// 批量取多个用户的岗位 id（消除列表 N+1）。供 oa-system 列表回填 positionIds。
+    pub async fn positions_of_users(&self, ids: &[i64]) -> AppResult<Vec<(i64, i64)>> {
+        repo::positions_of_users(&self.pool, ids).await
+    }
+
+    /// 取岗位展示名（pos_name）。供 oa-system 回填用户主岗名。
+    pub async fn position_name_of(&self, position_id: i64) -> AppResult<Option<String>> {
+        repo::position_name_of(&self.pool, position_id).await
+    }
+
+    /// 取部门展示名（dept_name）。供 oa-system 回填用户部门名。
+    pub async fn dept_name_of(&self, dept_id: i64) -> AppResult<Option<String>> {
+        repo::dept_name_of(&self.pool, dept_id).await
     }
 
     // ───── Role ─────
@@ -292,10 +387,11 @@ impl OrgService {
     }
 
     pub async fn create_role(&self, req: RoleCreateReq, creator_id: i64) -> AppResult<i64> {
+        let role_code = crate::codegen::gen_role_code();
         repo::insert_role(
             &self.pool,
             NewRole {
-                role_code: &req.role_code,
+                role_code: &role_code,
                 role_name: &req.role_name,
                 data_scope: req.data_scope,
                 remark: req.remark.as_deref(),
@@ -415,6 +511,87 @@ impl OrgService {
         .await
     }
 
+    /// 角色权限包复制（item12）：把 from 角色的权限点整包复制到一批 to 角色（替换式）。
+    /// 任一 to 为 super_admin 立即拒绝（与 grant_role 一致）；逐个 replace + 审计。
+    pub async fn copy_role_perms(
+        &self,
+        from_role_id: i64,
+        to_role_ids: &[i64],
+        operator_id: i64,
+        operator_name: &str,
+    ) -> AppResult<()> {
+        let from = repo::find_role(&self.pool, from_role_id)
+            .await?
+            .ok_or_else(|| {
+                oa_common::AppError::NotFound(format!("源角色 {from_role_id} 不存在"))
+            })?;
+        let perms = repo::perms_of_role(&self.pool, &from.role_code).await?;
+        for &to_id in to_role_ids {
+            let to = repo::find_role(&self.pool, to_id)
+                .await?
+                .ok_or_else(|| oa_common::AppError::NotFound(format!("目标角色 {to_id} 不存在")))?;
+            if to.role_code == "super_admin" {
+                return Err(oa_common::AppError::Business(
+                    "超级管理员权限点不可调整（永远全权限）".into(),
+                ));
+            }
+            let before = repo::perms_of_role(&self.pool, &to.role_code).await?;
+            repo::replace_role_perms(&self.pool, &to.role_code, &perms).await?;
+            crate::audit::log_perm_change(
+                &self.pool,
+                operator_id,
+                operator_name,
+                "role_grant",
+                "role",
+                &to.role_code,
+                Some(&before),
+                &perms,
+            )
+            .await?;
+        }
+        Ok(())
+    }
+
+    /// 批量授权（item12）：对一批角色统一替换为同一组权限码。
+    /// 任一目标为 super_admin 立即拒绝；逐个 replace（含权限码白名单校验）+ 审计。
+    pub async fn batch_grant(
+        &self,
+        role_ids: &[i64],
+        perm_codes: &[String],
+        operator_id: i64,
+        operator_name: &str,
+    ) -> AppResult<()> {
+        // 先全部解析并校验目标合法（含 super_admin 拒绝），再统一写，避免部分提交后才报错。
+        let mut targets = Vec::with_capacity(role_ids.len());
+        for &rid in role_ids {
+            let r = repo::find_role(&self.pool, rid)
+                .await?
+                .ok_or_else(|| oa_common::AppError::NotFound(format!("角色 {rid} 不存在")))?;
+            if r.role_code == "super_admin" {
+                return Err(oa_common::AppError::Business(
+                    "超级管理员权限点不可调整（永远全权限）".into(),
+                ));
+            }
+            targets.push(r.role_code);
+        }
+        for code in &targets {
+            let before = repo::perms_of_role(&self.pool, code).await?;
+            repo::replace_role_perms(&self.pool, code, perm_codes).await?;
+            crate::audit::log_perm_change(
+                &self.pool,
+                operator_id,
+                operator_name,
+                "role_grant",
+                "role",
+                code,
+                Some(&before),
+                perm_codes,
+            )
+            .await?;
+        }
+        Ok(())
+    }
+
     pub async fn perms_of_user(&self, user_id: i64) -> AppResult<Vec<String>> {
         repo::perms_of_user(&self.pool, user_id).await
     }
@@ -457,6 +634,40 @@ fn build_perm_tree(flat: Vec<PermissionDTO>) -> Vec<PermissionDTO> {
         by_id: &mut HashMap<String, PermissionDTO>,
         children_of: &HashMap<Option<String>, Vec<String>>,
     ) -> Option<PermissionDTO> {
+        let mut node = by_id.remove(id)?;
+        let key = Some(node.id.clone());
+        if let Some(kids) = children_of.get(&key) {
+            for kid in kids {
+                if let Some(c) = attach(kid, by_id, children_of) {
+                    node.children.push(c);
+                }
+            }
+        }
+        Some(node)
+    }
+    let roots = children_of.get(&None).cloned().unwrap_or_default();
+    roots
+        .iter()
+        .filter_map(|r| attach(r, &mut by_id, &children_of))
+        .collect()
+}
+
+/// 把扁平岗位列表构建为树（按 parent_id 递归挂载，与部门/权限建树同构）。item11。
+fn build_position_tree(flat: Vec<PositionDTO>) -> Vec<PositionDTO> {
+    let mut children_of: HashMap<Option<String>, Vec<String>> = HashMap::new();
+    for d in &flat {
+        children_of
+            .entry(d.parent_id.clone())
+            .or_default()
+            .push(d.id.clone());
+    }
+    let mut by_id: HashMap<String, PositionDTO> =
+        flat.into_iter().map(|d| (d.id.clone(), d)).collect();
+    fn attach(
+        id: &str,
+        by_id: &mut HashMap<String, PositionDTO>,
+        children_of: &HashMap<Option<String>, Vec<String>>,
+    ) -> Option<PositionDTO> {
         let mut node = by_id.remove(id)?;
         let key = Some(node.id.clone());
         if let Some(kids) = children_of.get(&key) {

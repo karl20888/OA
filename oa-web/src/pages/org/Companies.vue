@@ -63,7 +63,7 @@
               {{ c.compName }}
             </div>
             <div class="cc-code">
-              {{ c.compCode }} · {{ typeLabel(c.compType) }}
+              {{ typeLabel(c.compType) }}
             </div>
           </div>
           <div class="cc-status">
@@ -104,20 +104,14 @@
           >
             查看组织
           </el-button>
-          <el-popconfirm
-            title="确认删除该公司？"
-            @confirm="del(c)"
+          <el-button
+            size="small"
+            link
+            type="danger"
+            @click="del(c)"
           >
-            <template #reference>
-              <el-button
-                size="small"
-                link
-                type="danger"
-              >
-                删除
-              </el-button>
-            </template>
-          </el-popconfirm>
+            删除
+          </el-button>
         </div>
       </div>
     </div>
@@ -138,7 +132,7 @@
               {{ c.compName }}
             </div>
             <div class="subtitle">
-              {{ c.compCode }} · {{ typeLabel(c.compType) }} · 共 {{ deptCountOf(c.id) }} 个部门
+              {{ typeLabel(c.compType) }} · 共 {{ deptCountOf(c.id) }} 个部门
             </div>
           </div>
         </div>
@@ -177,16 +171,6 @@
         :rules="rules"
         label-width="92px"
       >
-        <el-form-item
-          v-if="!editId"
-          label="公司编码"
-          prop="compCode"
-        >
-          <el-input
-            v-model="form.compCode"
-            placeholder="如 TX-XM（厦门子公司）"
-          />
-        </el-form-item>
         <el-form-item
           label="公司名"
           prop="compName"
@@ -232,8 +216,20 @@
         <el-form-item label="联系人">
           <el-input v-model="form.contact" />
         </el-form-item>
-        <el-form-item label="联系电话">
+        <el-form-item
+          label="联系电话"
+          prop="contactTel"
+        >
           <el-input v-model="form.contactTel" />
+        </el-form-item>
+        <el-form-item label="状态">
+          <el-switch
+            v-model="form.status"
+            :active-value="1"
+            :inactive-value="0"
+            active-text="启用"
+            inactive-text="禁用"
+          />
         </el-form-item>
         <el-form-item label="备注">
           <el-input
@@ -261,7 +257,7 @@
 
 <script setup lang="ts">
 import { ref, reactive, onActivated } from 'vue'
-import { ElMessage, type FormInstance, type FormRules } from 'element-plus'
+import { ElMessage, ElMessageBox, type FormInstance, type FormRules } from 'element-plus'
 import { Plus, Refresh, User, Phone, Location, OfficeBuilding } from '@element-plus/icons-vue'
 import { orgApi, type CompanyDTO, type DeptDTO } from '@/api/org'
 
@@ -311,23 +307,31 @@ const editId = ref<string>('')
 const formRef = ref<FormInstance>()
 const submitting = ref(false)
 const form = reactive({
-  compCode: '', compName: '', shortName: '', compType: 1,
-  legalPerson: '', address: '', contact: '', contactTel: '', remark: '',
+  compName: '', shortName: '', compType: 1,
+  legalPerson: '', address: '', contact: '', contactTel: '', remark: '', status: 1,
 })
 const rules: FormRules = {
-  compCode: [{ required: true, min: 2, max: 64, message: '2-64 位', trigger: 'blur' }],
   compName: [{ required: true, min: 1, max: 128, message: '必填', trigger: 'blur' }],
+  contactTel: [{
+    validator: (_rule, value, callback) => {
+      if (!value) return callback()
+      if (/^(1[3-9]\d{9}|0\d{2,3}-?\d{7,8})$/.test(value)) return callback()
+      callback(new Error('请输入正确的手机或座机号'))
+    },
+    trigger: 'blur',
+  }],
 }
 function clear() {
-  Object.assign(form, { compCode: '', compName: '', shortName: '', compType: 1, legalPerson: '', address: '', contact: '', contactTel: '', remark: '' })
+  Object.assign(form, { compName: '', shortName: '', compType: 1, legalPerson: '', address: '', contact: '', contactTel: '', remark: '', status: 1 })
 }
 function openCreate() { editId.value = ''; clear(); formOpen.value = true }
 function openEdit(c: CompanyDTO) {
   editId.value = c.id
   Object.assign(form, {
-    compCode: c.compCode, compName: c.compName, shortName: c.shortName || '',
+    compName: c.compName, shortName: c.shortName || '',
     compType: c.compType, legalPerson: c.legalPerson || '', address: c.address || '',
     contact: c.contact || '', contactTel: c.contactTel || '', remark: c.remark || '',
+    status: c.status,
   })
   formOpen.value = true
 }
@@ -341,6 +345,7 @@ async function submit() {
         compName: form.compName, shortName: form.shortName,
         legalPerson: form.legalPerson, address: form.address,
         contact: form.contact, contactTel: form.contactTel, remark: form.remark,
+        status: form.status,
       })
       ElMessage.success('已保存')
     } else {
@@ -354,6 +359,9 @@ async function submit() {
   }
 }
 async function del(c: CompanyDTO) {
+  try {
+    await ElMessageBox.confirm(`确认删除公司「${c.compName}」？此操作不可恢复`, '删除确认', { type: 'warning', confirmButtonText: '确认删除', cancelButtonText: '取消' })
+  } catch { return }
   await orgApi.deleteCompany(c.id)
   ElMessage.success(`已删除 ${c.compName}`)
   reload()

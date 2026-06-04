@@ -81,6 +81,7 @@ pub struct UpdateCompany<'a> {
     pub contact: Option<&'a str>,
     pub contact_tel: Option<&'a str>,
     pub remark: Option<&'a str>,
+    pub status: Option<i64>,
     pub updater_id: i64,
 }
 
@@ -94,6 +95,7 @@ pub async fn update_company(pool: &DbPool, id: i64, u: UpdateCompany<'_>) -> App
             contact      = COALESCE(?, contact),
             contact_tel  = COALESCE(?, contact_tel),
             remark       = COALESCE(?, remark),
+            status       = COALESCE(?, status),
             updated_by   = ?,
             updated_at   = {now}
          WHERE id = ? AND deleted_at IS NULL",
@@ -106,6 +108,7 @@ pub async fn update_company(pool: &DbPool, id: i64, u: UpdateCompany<'_>) -> App
     .bind(u.contact)
     .bind(u.contact_tel)
     .bind(u.remark)
+    .bind(u.status)
     .bind(u.updater_id)
     .bind(id)
     .execute(pool)
@@ -225,6 +228,7 @@ pub struct UpdateDept<'a> {
     pub leader_id: Option<i64>,
     pub leader_name: Option<&'a str>,
     pub remark: Option<&'a str>,
+    pub status: Option<i64>,
     pub updater_id: i64,
 }
 
@@ -235,6 +239,7 @@ pub async fn update_dept(pool: &DbPool, id: i64, u: UpdateDept<'_>) -> AppResult
             leader_id   = COALESCE(?, leader_id),
             leader_name = COALESCE(?, leader_name),
             remark      = COALESCE(?, remark),
+            status      = COALESCE(?, status),
             updated_by  = ?,
             updated_at  = {now}
          WHERE id = ? AND deleted_at IS NULL",
@@ -244,6 +249,7 @@ pub async fn update_dept(pool: &DbPool, id: i64, u: UpdateDept<'_>) -> AppResult
     .bind(u.leader_id)
     .bind(u.leader_name)
     .bind(u.remark)
+    .bind(u.status)
     .bind(u.updater_id)
     .bind(id)
     .execute(pool)
@@ -398,6 +404,45 @@ pub async fn update_position(pool: &DbPool, id: i64, u: UpdatePosition<'_>) -> A
     Ok(())
 }
 
+/// 岗位移动（item11）：仅改 parent_id（岗位无物化 path 列，故不级联）。
+/// 调用前由 service 做自环/子孙检测（不能挂到自身或自己的子孙下）。
+pub async fn move_position(
+    pool: &DbPool,
+    id: i64,
+    new_parent_id: Option<i64>,
+    operator_id: i64,
+) -> AppResult<()> {
+    let n = sqlx::query(&format!(
+        "UPDATE org_position SET
+            parent_id  = ?,
+            updated_by = ?,
+            updated_at = {now}
+         WHERE id = ? AND deleted_at IS NULL",
+        now = oa_infra::dialect::NOW
+    ))
+    .bind(new_parent_id)
+    .bind(operator_id)
+    .bind(id)
+    .execute(pool)
+    .await?
+    .rows_affected();
+    if n == 0 {
+        return Err(AppError::NotFound(format!("岗位 {id} 不存在")));
+    }
+    Ok(())
+}
+
+/// 岗位的直接父 id（用于自环检测向上遍历）。岗位不存在/已删返回 None。
+pub async fn position_parent_id(pool: &DbPool, id: i64) -> AppResult<Option<i64>> {
+    let pid: Option<Option<i64>> = sqlx::query_scalar(
+        "SELECT parent_id FROM org_position WHERE id = ? AND deleted_at IS NULL",
+    )
+    .bind(id)
+    .fetch_optional(pool)
+    .await?;
+    Ok(pid.flatten())
+}
+
 // ───── 岗位-用户（一岗多人/一人多岗）─────
 
 pub async fn add_user_position(pool: &DbPool, user_id: i64, position_id: i64) -> AppResult<()> {
@@ -446,6 +491,83 @@ pub async fn positions_of_user(pool: &DbPool, user_id: i64) -> AppResult<Vec<i64
             .fetch_all(pool)
             .await?;
     Ok(rows.into_iter().map(|(v,)| v).collect())
+}
+
+/// 批量取多个用户的岗位 id（消除用户列表 N+1：一次 IN 查询代替逐行 positions_of_user）。
+/// ids 全是 i64（来自本页 rows），内联安全，与 roles_of_users 的做法一致。
+pub async fn positions_of_users(pool: &DbPool, ids: &[i64]) -> AppResult<Vec<(i64, i64)>> {
+    if ids.is_empty() {
+        return Ok(Vec::new());
+    }
+    let in_list = ids
+        .iter()
+        .map(|i| i.to_string())
+        .collect::<Vec<_>>()
+        .join(",");
+    let sql = format!(
+        "SELECT user_id, position_id FROM user_position
+         WHERE user_id IN ({in_list}) ORDER BY user_id, position_id"
+    );
+    let rows: Vec<(i64, i64)> = sqlx::query_as(&sql).fetch_all(pool).await?;
+    Ok(rows)
+}
+
+/// 替换式设置用户的岗位关联（item10 一人多岗）：DELETE 旧绑定 → INSERT 新绑定。
+/// 参考 sys_user_role 的 replace_roles 写法；空集 = 清空该用户全部岗位。
+pub async fn replace_user_positions(
+    pool: &DbPool,
+    user_id: i64,
+    position_ids: &[i64],
+) -> AppResult<()> {
+    let mut tx = pool.begin().await?;
+    sqlx::query("DELETE FROM user_position WHERE user_id = ?")
+        .bind(user_id)
+        .execute(&mut *tx)
+        .await?;
+    for pid in position_ids {
+        sqlx::query("INSERT INTO user_position(user_id, position_id) VALUES (?, ?)")
+            .bind(user_id)
+            .bind(pid)
+            .execute(&mut *tx)
+            .await?;
+    }
+    tx.commit().await?;
+    Ok(())
+}
+
+/// 取岗位展示名（pos_name）。岗位不存在/已删返回 None。用于回填用户主岗名。
+pub async fn position_name_of(pool: &DbPool, position_id: i64) -> AppResult<Option<String>> {
+    Ok(
+        sqlx::query_scalar("SELECT pos_name FROM org_position WHERE id = ? AND deleted_at IS NULL")
+            .bind(position_id)
+            .fetch_optional(pool)
+            .await?,
+    )
+}
+
+/// 取部门展示名（dept_name）。部门不存在/已删返回 None。用于回填用户部门名。
+pub async fn dept_name_of(pool: &DbPool, dept_id: i64) -> AppResult<Option<String>> {
+    Ok(
+        sqlx::query_scalar("SELECT dept_name FROM org_dept WHERE id = ? AND deleted_at IS NULL")
+            .bind(dept_id)
+            .fetch_optional(pool)
+            .await?,
+    )
+}
+
+/// 取用户展示名（nickname / real_name 择一非空）。用于部门负责人姓名回填（item9）。
+pub async fn user_display_name(pool: &DbPool, user_id: i64) -> AppResult<Option<String>> {
+    let row: Option<(Option<String>, Option<String>)> = sqlx::query_as(
+        "SELECT nickname, real_name FROM sys_user WHERE id = ? AND deleted_at IS NULL",
+    )
+    .bind(user_id)
+    .fetch_optional(pool)
+    .await?;
+    Ok(row.and_then(|(nickname, real_name)| {
+        let nn = nickname.filter(|s| !s.is_empty());
+        let rn = real_name.filter(|s| !s.is_empty());
+        nn.or(rn)
+    }))
 }
 
 // ───── 岗位-权限绑定 ─────

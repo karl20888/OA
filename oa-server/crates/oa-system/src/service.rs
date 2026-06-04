@@ -108,11 +108,20 @@ impl UserService {
         for (uid, code) in repo::roles_of_users(&self.pool, &ids).await? {
             role_map.entry(uid).or_default().push(code);
         }
+        // 批量取本页用户岗位（item10），同样以一次 IN 查询消除 N+1。
+        let mut pos_map: std::collections::HashMap<i64, Vec<String>> =
+            std::collections::HashMap::new();
+        for (uid, pid) in self.org.positions_of_users(&ids).await? {
+            pos_map.entry(uid).or_default().push(pid.to_string());
+        }
         let dtos = rows
             .into_iter()
             .map(|r| {
                 let roles = role_map.remove(&r.id).unwrap_or_default();
-                UserDTO::from_row(r, roles, true)
+                let position_ids = pos_map.remove(&r.id).unwrap_or_default();
+                let mut dto = UserDTO::from_row(r, roles, true);
+                dto.position_ids = position_ids;
+                dto
             })
             .collect();
 
@@ -124,7 +133,44 @@ impl UserService {
             .await?
             .ok_or_else(|| AppError::NotFound(format!("用户 {id} 不存在")))?;
         let roles = repo::roles_of(&self.pool, id).await?;
-        Ok(UserDTO::from_row(row, roles, true))
+        let mut dto = UserDTO::from_row(row, roles, true);
+        // 一人多岗（item10）：回填 positionIds（字符串化）。
+        dto.position_ids = self
+            .org
+            .positions_of_user(id)
+            .await?
+            .into_iter()
+            .map(|p| p.to_string())
+            .collect();
+        Ok(dto)
+    }
+
+    /// item9/item10 部门名回填：dept_id 为 Some 则按其取 dept_name；否则回退手填值。
+    async fn resolve_dept_name(
+        &self,
+        dept_id: Option<i64>,
+        fallback: Option<String>,
+    ) -> AppResult<Option<String>> {
+        if let Some(did) = dept_id {
+            if let Some(name) = self.org.dept_name_of(did).await? {
+                return Ok(Some(name));
+            }
+        }
+        Ok(fallback)
+    }
+
+    /// item10 主岗名回填：取首个 position_id 的 pos_name；空集或查不到则回退手填值。
+    async fn resolve_position_name(
+        &self,
+        position_ids: &[i64],
+        fallback: Option<String>,
+    ) -> AppResult<Option<String>> {
+        if let Some(&first) = position_ids.first() {
+            if let Some(name) = self.org.position_name_of(first).await? {
+                return Ok(Some(name));
+            }
+        }
+        Ok(fallback)
     }
 
     pub async fn find_for_login(&self, username: &str) -> AppResult<Option<UserRow>> {
@@ -148,6 +194,14 @@ impl UserService {
             .map_err(AppError::Business)?;
         let hash = password::hash(&req.password)
             .map_err(|e| AppError::Internal(format!("password hash: {e}")))?;
+        // item10/item9 冗余展示字段回填：主岗名取首个 position_id 的 pos_name（无则回退手填
+        // position_name）；dept_name 按 dept_id 取（无则回退手填）。
+        let dept_name = self
+            .resolve_dept_name(req.dept_id, req.dept_name.clone())
+            .await?;
+        let position_name = self
+            .resolve_position_name(&req.position_ids, req.position_name.clone())
+            .await?;
         let id = repo::insert_user(
             &self.pool,
             NewUser {
@@ -159,8 +213,8 @@ impl UserService {
                 email: req.email.as_deref(),
                 emp_no: req.emp_no.as_deref(),
                 dept_id: req.dept_id,
-                dept_name: req.dept_name.as_deref(),
-                position_name: req.position_name.as_deref(),
+                dept_name: dept_name.as_deref(),
+                position_name: position_name.as_deref(),
                 gender: req.gender,
                 expire_date: req.expire_date.as_deref(),
                 remark: req.remark.as_deref(),
@@ -169,6 +223,10 @@ impl UserService {
             },
         )
         .await?;
+        // 一人多岗（item10）：写 user_position 关联（空集 = 不挂岗位）。
+        self.org
+            .replace_user_positions(id, &req.position_ids)
+            .await?;
         if !req.role_codes.is_empty() {
             repo::replace_roles(&self.pool, id, &req.role_codes).await?;
             // 权限审计（item6）：用户角色分配留痕 + 异常预警（普通账号被授 super_admin）
@@ -192,6 +250,24 @@ impl UserService {
         // 若把回填的掩码串原样提交,COALESCE 会用掩码覆盖真实号码致 PII 永久丢失。
         // 故含 '*' 的 mobile 一律视为「未修改」丢弃(置 None,让 COALESCE 保留原值)。
         let mobile = req.mobile.as_deref().filter(|m| !m.contains('*'));
+        // 一人多岗（item10）：position_ids 为 Some 时替换该用户岗位，并按首个岗位回填主岗名；
+        // None 时不动岗位、position_name 跟随手填值（COALESCE 保留原值）。
+        if let Some(pids) = req.position_ids.as_ref() {
+            self.org.replace_user_positions(id, pids).await?;
+        }
+        // dept_name：dept_id 为 Some 则按其回填；否则跟随手填值。
+        let dept_name = self
+            .resolve_dept_name(req.dept_id, req.dept_name.clone())
+            .await?;
+        // position_name：position_ids 为 Some 则按首个岗位回填（空集回退手填）；
+        // None 则跟随手填值（None → COALESCE 保留原值）。
+        let position_name = match req.position_ids.as_ref() {
+            Some(pids) => {
+                self.resolve_position_name(pids, req.position_name.clone())
+                    .await?
+            }
+            None => req.position_name.clone(),
+        };
         repo::update_user(
             &self.pool,
             id,
@@ -202,8 +278,8 @@ impl UserService {
                 email: req.email.as_deref(),
                 emp_no: req.emp_no.as_deref(),
                 dept_id: req.dept_id,
-                dept_name: req.dept_name.as_deref(),
-                position_name: req.position_name.as_deref(),
+                dept_name: dept_name.as_deref(),
+                position_name: position_name.as_deref(),
                 gender: req.gender,
                 expire_date: req.expire_date.as_deref(),
                 remark: req.remark.as_deref(),

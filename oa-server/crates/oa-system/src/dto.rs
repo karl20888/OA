@@ -37,6 +37,9 @@ pub struct UserCreateReq {
     pub remark: Option<String>,
     #[serde(default)]
     pub role_codes: Vec<String>,
+    /// 一人多岗（item10）：岗位 id 列表。首个作为主岗，其 pos_name 回填 position_name。
+    #[serde(default)]
+    pub position_ids: Vec<i64>,
 }
 
 #[derive(Debug, Deserialize, Validate)]
@@ -55,6 +58,8 @@ pub struct UserUpdateReq {
     pub expire_date: Option<String>,
     pub remark: Option<String>,
     pub role_codes: Option<Vec<String>>,
+    /// 一人多岗（item10）：岗位 id 列表。Some=替换该用户岗位（首个作主岗回填名）；None=不变。
+    pub position_ids: Option<Vec<i64>>,
 }
 
 #[derive(Debug, Deserialize, Validate)]
@@ -89,6 +94,10 @@ pub struct UserDTO {
     pub created_at: String,
     pub updated_at: String,
     pub roles: Vec<String>,
+    /// 一人多岗（item10）：用户所属岗位 id 列表（字符串化，与其它 id 字段口径一致）。
+    /// from_row 初始化为空，由 service 层填充（get/search）。
+    #[serde(default)]
+    pub position_ids: Vec<String>,
 }
 
 fn mask_mobile(m: &str) -> String {
@@ -124,6 +133,7 @@ impl UserDTO {
             created_at: row.created_at,
             updated_at: row.updated_at,
             roles,
+            position_ids: vec![],
         }
     }
 }
