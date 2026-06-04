@@ -104,8 +104,9 @@ export const menus: MenuItem[] = [
     title: '系统管理',
     icon: 'Setting',
     children: [
+      { path: '/system/settings', title: '系统设置',   icon: 'Setting',         perm: 'org.role.view' },
       { path: '/system/dicts',   title: '字典管理',   icon: 'Document',         perm: 'org.role.view' },
-      { path: '/system/configs', title: '系统参数',   icon: 'Tools',            perm: 'org.role.view' },
+      { path: '/system/configs', title: '系统参数（高级）', icon: 'Tools',       perm: 'org.role.view' },
       { path: '/system/logs',    title: '日志中心',   icon: 'DocumentChecked',  perm: 'org.role.view' },
       { path: '/system/perms',   title: '权限点',     icon: 'Lock',             perm: 'org.role.grant' },
       { path: '/system/perm-audit', title: '权限审计', icon: 'Warning',        perm: 'org.audit.read' },

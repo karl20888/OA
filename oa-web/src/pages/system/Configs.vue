@@ -2,10 +2,10 @@
   <div class="configs-page">
     <header class="page-header">
       <h2 class="page-title">
-        系统参数
+        系统参数（高级）
       </h2>
       <p class="page-subtitle">
-        系统名 / Logo / 工作时段 / 密码策略 / 区域语言等键值配置 —— 分组批量保存，或用初始化向导一键配置
+        高级：按键值直接增删改查，可新增任意参数键。日常配置请用「系统设置」页
       </p>
     </header>
 
