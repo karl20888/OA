@@ -70,6 +70,9 @@ pub fn org_router(svc: OrgService) -> Router {
         .route("/me/perms", get(my_perms))
         // 账号权限校验（item14）：查指定用户的权限点 + 数据范围
         .route("/users/:id/perms", get(user_perms))
+        // 人员调动（P2-B / 需求3.2 item7）：调动 + 留痕查询
+        .route("/users/:id/transfer", post(transfer_user))
+        .route("/transfer-logs", get(transfer_logs))
         .with_state(svc)
 }
 
@@ -500,4 +503,44 @@ async fn user_names(
         .filter_map(|s| s.trim().parse::<i64>().ok())
         .collect();
     Ok(ApiResponse::ok(svc.users_names(&ids).await?))
+}
+
+// ─── 人员调动（P2-B / 需求3.2 item7）───
+
+/// 人员调动：POST /org/users/:id/transfer，守卫 org.user.update。不走审批、直接生效并留痕。
+async fn transfer_user(
+    State(svc): State<OrgService>,
+    u: AuthUser,
+    Path(id): Path<i64>,
+    Json(req): Json<TransferReq>,
+) -> AppResult<ApiResponse<serde_json::Value>> {
+    crate::repo::ensure_perm(svc.pool(), u.user_id, "org.user.update").await?;
+    svc.transfer_user(
+        id,
+        req.to_dept_id,
+        req.reason.as_deref(),
+        u.user_id,
+        &u.username,
+    )
+    .await?;
+    Ok(ApiResponse::ok(serde_json::json!({ "ok": true })))
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct TransferLogQuery {
+    user_id: Option<i64>,
+    dept_id: Option<i64>,
+}
+
+/// 调动留痕查询：GET /org/transfer-logs?userId=&deptId=，守卫 org.user.view。
+async fn transfer_logs(
+    State(svc): State<OrgService>,
+    u: AuthUser,
+    Query(q): Query<TransferLogQuery>,
+) -> AppResult<ApiResponse<Vec<TransferLogDTO>>> {
+    crate::repo::ensure_perm(svc.pool(), u.user_id, "org.user.view").await?;
+    Ok(ApiResponse::ok(
+        svc.list_transfer_logs(q.user_id, q.dept_id).await?,
+    ))
 }

@@ -1058,6 +1058,114 @@ pub async fn users_names_by_ids(
     Ok(q.fetch_all(pool).await?)
 }
 
+// ───── 人员调动（P2-B / 需求3.2 item7）─────
+
+/// 取用户当前的 (dept_id, dept_name, 展示名)。用户不存在/已删返回 None。
+/// 展示名取 nickname / real_name 择一非空（与 user_display_name 同口径）。
+pub async fn user_transfer_base(
+    pool: &DbPool,
+    user_id: i64,
+) -> AppResult<Option<(Option<i64>, Option<String>, Option<String>)>> {
+    let row: Option<(Option<i64>, Option<String>, Option<String>, Option<String>)> =
+        sqlx::query_as(
+            "SELECT dept_id, dept_name, nickname, real_name
+             FROM sys_user WHERE id = ? AND deleted_at IS NULL",
+        )
+        .bind(user_id)
+        .fetch_optional(pool)
+        .await?;
+    Ok(row.map(|(dept_id, dept_name, nickname, real_name)| {
+        let nn = nickname.filter(|s| !s.is_empty());
+        let rn = real_name.filter(|s| !s.is_empty());
+        (dept_id, dept_name, nn.or(rn))
+    }))
+}
+
+/// 执行调动：UPDATE sys_user 的部门 → INSERT org_transfer_log 一条留痕。
+/// 单事务保证「改部门」与「留痕」原子。不走审批、直接生效。
+#[allow(clippy::too_many_arguments)]
+pub async fn do_transfer(
+    pool: &DbPool,
+    user_id: i64,
+    user_name: Option<&str>,
+    from_dept_id: Option<i64>,
+    from_dept_name: Option<&str>,
+    to_dept_id: i64,
+    to_dept_name: Option<&str>,
+    operator_id: i64,
+    operator_name: &str,
+    reason: Option<&str>,
+) -> AppResult<()> {
+    let mut tx = pool.begin().await?;
+    let n = sqlx::query(&format!(
+        "UPDATE sys_user SET
+            dept_id    = ?,
+            dept_name  = ?,
+            updated_at = {now},
+            updated_by = ?
+         WHERE id = ? AND deleted_at IS NULL",
+        now = oa_infra::dialect::NOW
+    ))
+    .bind(to_dept_id)
+    .bind(to_dept_name)
+    .bind(operator_id)
+    .bind(user_id)
+    .execute(&mut *tx)
+    .await?
+    .rows_affected();
+    if n == 0 {
+        return Err(AppError::NotFound(format!("用户 {user_id} 不存在")));
+    }
+    sqlx::query(
+        "INSERT INTO org_transfer_log
+            (user_id, user_name, from_dept_id, from_dept_name,
+             to_dept_id, to_dept_name, operator_id, operator_name, reason)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+    )
+    .bind(user_id)
+    .bind(user_name)
+    .bind(from_dept_id)
+    .bind(from_dept_name)
+    .bind(to_dept_id)
+    .bind(to_dept_name)
+    .bind(operator_id)
+    .bind(operator_name)
+    .bind(reason)
+    .execute(&mut *tx)
+    .await?;
+    tx.commit().await?;
+    Ok(())
+}
+
+/// 查询调动留痕（按 created_at DESC，limit 200）。userId/deptId 可选过滤；
+/// deptId 命中「调出」或「调入」任一侧。
+pub async fn list_transfer_logs(
+    pool: &DbPool,
+    user_id: Option<i64>,
+    dept_id: Option<i64>,
+    limit: i64,
+) -> AppResult<Vec<crate::entity::TransferLogRow>> {
+    let cols = "id, user_id, user_name, from_dept_id, from_dept_name,
+                to_dept_id, to_dept_name, operator_id, operator_name, reason, created_at";
+    let mut sql = format!("SELECT {cols} FROM org_transfer_log WHERE 1=1");
+    if user_id.is_some() {
+        sql.push_str(" AND user_id = ?");
+    }
+    if dept_id.is_some() {
+        sql.push_str(" AND (from_dept_id = ? OR to_dept_id = ?)");
+    }
+    sql.push_str(" ORDER BY created_at DESC, id DESC LIMIT ?");
+    let mut q = sqlx::query_as::<_, crate::entity::TransferLogRow>(&sql);
+    if let Some(uid) = user_id {
+        q = q.bind(uid);
+    }
+    if let Some(did) = dept_id {
+        q = q.bind(did).bind(did);
+    }
+    q = q.bind(limit);
+    Ok(q.fetch_all(pool).await?)
+}
+
 #[cfg(test)]
 mod tests {
     use super::build_in_placeholders;

@@ -72,6 +72,23 @@ pub struct RoleRow {
     pub updated_at: String,
 }
 
+/// 人员调动留痕行（P2-B / 需求3.2 item7）。id 类列原生 i64，DTO 化时再字符串化。
+#[derive(Debug, Clone, FromRow, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TransferLogRow {
+    pub id: i64,
+    pub user_id: i64,
+    pub user_name: Option<String>,
+    pub from_dept_id: Option<i64>,
+    pub from_dept_name: Option<String>,
+    pub to_dept_id: Option<i64>,
+    pub to_dept_name: Option<String>,
+    pub operator_id: Option<i64>,
+    pub operator_name: Option<String>,
+    pub reason: Option<String>,
+    pub created_at: String,
+}
+
 #[derive(Debug, Clone, FromRow, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PermissionRow {

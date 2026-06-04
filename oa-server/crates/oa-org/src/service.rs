@@ -617,6 +617,64 @@ impl OrgService {
             })
             .collect())
     }
+
+    // ───── 人员调动（P2-B / 需求3.2 item7）─────
+
+    /// 人员调动：把用户调到目标部门，不走审批、直接生效并留痕。
+    /// 查当前部门（from）→ 查目标部门名（to）→ 改 sys_user + 写 org_transfer_log（单事务）。
+    pub async fn transfer_user(
+        &self,
+        user_id: i64,
+        to_dept_id: i64,
+        reason: Option<&str>,
+        operator_id: i64,
+        operator_name: &str,
+    ) -> AppResult<()> {
+        // 1. 当前用户的部门与展示名（from 侧）
+        let (from_dept_id, from_dept_name, user_name) =
+            repo::user_transfer_base(&self.pool, user_id)
+                .await?
+                .ok_or_else(|| oa_common::AppError::NotFound(format!("用户 {user_id} 不存在")))?;
+        // 2. 目标部门名（to 侧）；部门不存在则拒绝
+        let to_dept_name = repo::dept_name_of(&self.pool, to_dept_id)
+            .await?
+            .ok_or_else(|| {
+                oa_common::AppError::Business(format!("目标部门 {to_dept_id} 不存在"))
+            })?;
+        // 3. 同部门无需调动
+        if from_dept_id == Some(to_dept_id) {
+            return Err(oa_common::AppError::Business(
+                "该用户已在目标部门，无需调动".into(),
+            ));
+        }
+        // 4. 改部门 + 留痕（单事务）
+        repo::do_transfer(
+            &self.pool,
+            user_id,
+            user_name.as_deref(),
+            from_dept_id,
+            from_dept_name.as_deref(),
+            to_dept_id,
+            Some(&to_dept_name),
+            operator_id,
+            operator_name,
+            reason,
+        )
+        .await
+    }
+
+    /// 查询调动留痕（按 created_at DESC，limit 200）。userId/deptId 可选过滤。
+    pub async fn list_transfer_logs(
+        &self,
+        user_id: Option<i64>,
+        dept_id: Option<i64>,
+    ) -> AppResult<Vec<TransferLogDTO>> {
+        Ok(repo::list_transfer_logs(&self.pool, user_id, dept_id, 200)
+            .await?
+            .into_iter()
+            .map(TransferLogDTO::from)
+            .collect())
+    }
 }
 
 fn build_perm_tree(flat: Vec<PermissionDTO>) -> Vec<PermissionDTO> {

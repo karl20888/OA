@@ -54,6 +54,7 @@ const routes: RouteRecordRaw[] = [
       { path: 'org/roles',           meta: { title: '角色管理',   icon: 'Avatar' },         component: () => import('@/pages/org/Roles.vue') },
       { path: 'org/positions',       meta: { title: '岗位管理',   icon: 'Postcard' },       component: () => import('@/pages/org/Positions.vue') },
       { path: 'org/users',           meta: { title: '用户管理',   icon: 'UserFilled' },     component: () => import('@/pages/org/Users.vue') },
+      { path: 'org/orgchart',        meta: { title: '组织架构图', icon: 'Share' },          component: () => import('@/pages/org/OrgChart.vue') },
 
       { path: 'asset/ledger',        meta: { title: '资产台账',   icon: 'Box' },            component: () => import('@/pages/asset/AssetLedger.vue') },
 

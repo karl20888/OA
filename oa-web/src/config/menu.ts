@@ -60,6 +60,7 @@ export const menus: MenuItem[] = [
       { path: '/org/roles',     title: '角色管理', icon: 'Avatar',         perm: 'org.role.view' },
       { path: '/org/positions', title: '岗位管理', icon: 'Postcard',       perm: 'org.position.write' },
       { path: '/org/users',     title: '用户管理', icon: 'UserFilled',     perm: 'org.user.view' },
+      { path: '/org/orgchart',  title: '组织架构图', icon: 'Share',        perm: 'org.user.view' },
     ],
   },
   {

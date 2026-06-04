@@ -234,7 +234,7 @@
             </el-table-column>
             <el-table-column
               label="操作"
-              width="260"
+              width="320"
               fixed="right"
               align="center"
             >
@@ -254,6 +254,14 @@
                   @click="openReset(row)"
                 >
                   重置密码
+                </el-button>
+                <el-button
+                  v-if="auth.hasPerm('org.user.update')"
+                  size="small"
+                  link
+                  @click="openTransfer(row)"
+                >
+                  调动
                 </el-button>
                 <template v-if="auth.hasPerm('org.user.enable')">
                   <el-button
@@ -462,6 +470,59 @@
           @click="submitReset"
         >
           确认重置
+        </el-button>
+      </template>
+    </el-dialog>
+
+    <!-- 人员调动 弹窗（P2-B / item7） -->
+    <el-dialog
+      v-model="transferOpen"
+      title="人员调动"
+      width="460px"
+      destroy-on-close
+    >
+      <el-form
+        ref="transferFormRef"
+        :model="transferForm"
+        :rules="transferRules"
+        label-width="84px"
+      >
+        <el-form-item label="用户">
+          <span style="font-weight:500">{{ transferForm.nickname }} (@{{ transferForm.username }})</span>
+        </el-form-item>
+        <el-form-item label="当前部门">
+          <span>{{ transferForm.fromDeptName || '—' }}</span>
+        </el-form-item>
+        <el-form-item
+          label="目标部门"
+          prop="toDeptId"
+        >
+          <OrgTreeSelect
+            v-model="transferForm.toDeptId"
+            placeholder="选择调入部门"
+          />
+        </el-form-item>
+        <el-form-item label="调动原因">
+          <el-input
+            v-model="transferForm.reason"
+            type="textarea"
+            :rows="3"
+            maxlength="200"
+            show-word-limit
+            placeholder="可选，记录调动原因"
+          />
+        </el-form-item>
+      </el-form>
+      <template #footer>
+        <el-button @click="transferOpen = false">
+          取消
+        </el-button>
+        <el-button
+          type="primary"
+          :loading="transferSubmitting"
+          @click="submitTransfer"
+        >
+          确认调动
         </el-button>
       </template>
     </el-dialog>
@@ -684,6 +745,46 @@ async function submitReset() {
     resetOpen.value = false
   } finally {
     resetSubmitting.value = false
+  }
+}
+
+// ── 人员调动（P2-B / item7）──
+const transferOpen = ref(false)
+const transferFormRef = ref<FormInstance>()
+const transferSubmitting = ref(false)
+const transferForm = reactive({
+  id: '',
+  username: '',
+  nickname: '',
+  fromDeptName: '',
+  toDeptId: null as string | null,
+  reason: '',
+})
+const transferRules: FormRules = {
+  toDeptId: [{ required: true, message: '请选择目标部门', trigger: 'change' }],
+}
+
+function openTransfer(row: UserDTO) {
+  transferForm.id = row.id
+  transferForm.username = row.username
+  transferForm.nickname = row.nickname
+  transferForm.fromDeptName = row.deptName || ''
+  transferForm.toDeptId = null
+  transferForm.reason = ''
+  transferOpen.value = true
+}
+
+async function submitTransfer() {
+  const ok = await transferFormRef.value?.validate().catch(() => false)
+  if (!ok || !transferForm.toDeptId) return
+  transferSubmitting.value = true
+  try {
+    await orgApi.transferUser(transferForm.id, Number(transferForm.toDeptId), transferForm.reason || null)
+    ElMessage.success(`已调动 ${transferForm.nickname}`)
+    transferOpen.value = false
+    reload()
+  } finally {
+    transferSubmitting.value = false
   }
 }
 

@@ -357,3 +357,51 @@ pub struct UserNameDTO {
     pub nickname: Option<String>,
     pub real_name: Option<String>,
 }
+
+// ───── 人员调动（P2-B / 需求3.2 item7）─────
+
+/// 人员调动请求体：把用户调到目标部门。toDeptId 必填，reason 可选。
+#[derive(Debug, Deserialize, Validate)]
+#[serde(rename_all = "camelCase")]
+pub struct TransferReq {
+    /// 目标部门 id。
+    pub to_dept_id: i64,
+    /// 调动原因（可空）。
+    pub reason: Option<String>,
+}
+
+/// 人员调动留痕 DTO（id 类字段统一字符串化，与 CompanyDTO/DeptDTO 口径一致）。
+/// 由 `TransferLogRow`（sqlx::FromRow，i64 原生类型）经 `From` 转换得来。
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TransferLogDTO {
+    pub id: String,
+    pub user_id: String,
+    pub user_name: Option<String>,
+    pub from_dept_id: Option<String>,
+    pub from_dept_name: Option<String>,
+    pub to_dept_id: Option<String>,
+    pub to_dept_name: Option<String>,
+    pub operator_id: Option<String>,
+    pub operator_name: Option<String>,
+    pub reason: Option<String>,
+    pub created_at: String,
+}
+
+impl From<crate::entity::TransferLogRow> for TransferLogDTO {
+    fn from(r: crate::entity::TransferLogRow) -> Self {
+        Self {
+            id: r.id.to_string(),
+            user_id: r.user_id.to_string(),
+            user_name: r.user_name,
+            from_dept_id: r.from_dept_id.map(|x| x.to_string()),
+            from_dept_name: r.from_dept_name,
+            to_dept_id: r.to_dept_id.map(|x| x.to_string()),
+            to_dept_name: r.to_dept_name,
+            operator_id: r.operator_id.map(|x| x.to_string()),
+            operator_name: r.operator_name,
+            reason: r.reason,
+            created_at: r.created_at,
+        }
+    }
+}

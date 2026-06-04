@@ -228,6 +228,31 @@ export const orgApi = {
     return http.get<any, PermLogRow[]>('/org/perm-logs', { params: q })
   },
   permLogAlerts()                                    { return http.get<any, PermLogRow[]>('/org/perm-logs/alerts') },
+
+  // ── 人员调动（P2-B / item7）──
+  /** 人员调动：不走审批、直接生效并留痕。toDeptId=目标部门 id，reason 可选。 */
+  transferUser(id: number | string, toDeptId: number, reason?: string | null) {
+    return http.post<any, { ok: boolean }>(`/org/users/${id}/transfer`, { toDeptId, reason: reason || null })
+  },
+  /** 调动留痕查询：userId 精确匹配、deptId 命中调出/调入任一侧，均可选；created_at DESC，limit 200。 */
+  transferLogs(params: { userId?: number | string; deptId?: number | string } = {}) {
+    return http.get<any, TransferLogDTO[]>('/org/transfer-logs', { params })
+  },
+}
+
+// 人员调动留痕（P2-B / item7）——id 类字段全部字符串化，与 CompanyDTO/DeptDTO 口径一致
+export interface TransferLogDTO {
+  id: string
+  userId: string
+  userName?: string | null
+  fromDeptId?: string | null
+  fromDeptName?: string | null
+  toDeptId?: string | null
+  toDeptName?: string | null
+  operatorId?: string | null
+  operatorName?: string | null
+  reason?: string | null
+  createdAt: string
 }
 
 // 权限变更日志行（item6）
