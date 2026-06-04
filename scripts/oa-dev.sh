@@ -1360,7 +1360,7 @@ except Exception: print('no')
   _contains "$(cat $ROOT/docs/管理员手册.md)" "fieldPerm"        "管理员手册含 fieldPerm"
   _contains "$(cat $ROOT/docs/FAQ.md)" "字段 \[days\]"             "FAQ 含字段权限问答"
   _contains "$(cat $ROOT/docs/验收报告.md)" "v1.0.0"             "验收报告标 v1.0.0"
-  _contains "$(cat $ROOT/README.md)" "372/0"                    "README 已更新到 372/0"
+  _contains "$(cat $ROOT/README.md)" "376/0"                    "README 已更新到 376/0"
 
   # ─── 10. 操作审计自动留痕 ───
   echo ""
@@ -1908,6 +1908,29 @@ except Exception: pass
   _contains "$INIT" 'reset' "一键初始化品牌默认参数"
   HOL_CNT=$(curl -fsS "${AUTH_H[@]}" "http://127.0.0.1:$RUST_PORT/api/v1/system/holidays" | python3 -c 'import sys,json;print(len(json.load(sys.stdin)["data"]))' 2>/dev/null)
   if [[ "$HOL_CNT" -ge 1 ]]; then _pass "节假日列表 seed $HOL_CNT 条"; else _fail "节假日为空：$HOL_CNT"; fi
+
+  echo "── 24. 系统设置·公开品牌图片端点（仅 branding+image 内联，越权不外泄）──"
+  # 造一张最小 PNG 上传为 bizType=branding，取回 id
+  BIMG=$(mktemp --suffix=.png)
+  printf '\x89PNG\r\n\x1a\n\x00\x00\x00\x0dIHDR\x00\x00\x00\x01\x00\x00\x00\x01\x08\x06\x00\x00\x00\x1f\x15\xc4\x89\x00\x00\x00\x0aIDATx\x9cc\x00\x01\x00\x00\x05\x00\x01\x0d\x0a\x2d\xb4\x00\x00\x00\x00IEND\xaeB\x60\x82' > "$BIMG"
+  BUP=$(curl -fsS -X POST "${AUTH_H[@]}" -F "file=@$BIMG;type=image/png" "http://127.0.0.1:$RUST_PORT/api/v1/files?bizType=branding")
+  BID=$(echo "$BUP" | python3 -c 'import sys,json;print(json.load(sys.stdin)["data"]["id"])' 2>/dev/null)
+  if [[ -n "$BID" ]]; then _pass "品牌图片上传返回 id=$BID"; else _fail "品牌图片上传异常：$BUP"; fi
+  # 公开取图（不带 token）→ 200 + content-type image/*
+  BCODE=$(curl -s -o /dev/null -w '%{http_code}' "http://127.0.0.1:$RUST_PORT/api/v1/files/branding/$BID")
+  _eq "$BCODE" "200" "公开品牌图端点 HTTP200（免登内联）"
+  BCT=$(curl -s -o /dev/null -w '%{content_type}' "http://127.0.0.1:$RUST_PORT/api/v1/files/branding/$BID")
+  _contains "$BCT" "image/" "公开品牌图返回 image/* 内联（非附件下载）"
+  # 越权防护：拿一张非 branding 附件 id（bizType=smoke）→ 公开端点拒服务
+  SMF=$(mktemp); printf 'not-an-image' > "$SMF"
+  SUP=$(curl -fsS -X POST "${AUTH_H[@]}" -F "file=@$SMF" "http://127.0.0.1:$RUST_PORT/api/v1/files?bizType=smoke&bizId=br")
+  SID=$(echo "$SUP" | python3 -c 'import sys,json;print(json.load(sys.stdin)["data"]["id"])' 2>/dev/null)
+  SBODY=$(curl -s "http://127.0.0.1:$RUST_PORT/api/v1/files/branding/$SID")
+  _contains "$SBODY" "品牌图片不存在" "越权防护：非 branding 附件经公开端点不外泄"
+  # 清理
+  curl -fsS -X DELETE "${AUTH_H[@]}" "http://127.0.0.1:$RUST_PORT/api/v1/files/$BID" >/dev/null 2>&1 || true
+  [ -n "$SID" ] && curl -fsS -X DELETE "${AUTH_H[@]}" "http://127.0.0.1:$RUST_PORT/api/v1/files/$SID" >/dev/null 2>&1 || true
+  rm -f "$BIMG" "$SMF"
 
   echo "── 19. 通知中心 / 个人资料 / 偏好 / 改密（右上角功能补真）──"
   # 通知列表（seed + 审批通知持久化，total≥1）

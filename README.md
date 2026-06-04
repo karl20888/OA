@@ -1,9 +1,9 @@
 # 天行集团一体化 OA 办公系统
 
 > 混合架构：**Rust 主体** + **Java 流程子服务** + **Vue 3 前端**
-> 当前状态：**v0.6**（372/0 smoke 全过 · 主线 + 安全加固 + MySQL 真机验证 · **需求 28 项细节全部补全**，见 [docs/需求28项补全说明.md](docs/需求28项补全说明.md)）
+> 当前状态：**v0.6**（376/0 smoke 全过 · 主线 + 安全加固 + MySQL 真机验证 · **需求 28 项细节全部补全**，见 [docs/需求28项补全说明.md](docs/需求28项补全说明.md)）
 
-[![smoke](https://img.shields.io/badge/smoke-372%2F0-brightgreen)](#)
+[![smoke](https://img.shields.io/badge/smoke-376%2F0-brightgreen)](#)
 [![W11](https://img.shields.io/badge/W11-就绪-brightgreen)](docs/上线前清单.md)
 [![docs](https://img.shields.io/badge/docs-35-blue)](docs/)
 
@@ -49,7 +49,7 @@
 
 ```bash
 ./scripts/oa-dev.sh start            # 起 Rust + Java + Vue 三服务
-./scripts/oa-dev.sh smoke            # 端到端冒烟（372 项断言）
+./scripts/oa-dev.sh smoke            # 端到端冒烟（376 项断言）
 ./scripts/oa-dev.sh status           # 端口 + 健康探测
 ./scripts/oa-dev.sh logs flow        # tail 日志
 ./scripts/oa-dev.sh stop             # 停
@@ -128,7 +128,7 @@ kubectl apply -f k8s/                # K8s 部署
 
 ---
 
-## 📊 smoke 概览（372 项）
+## 📊 smoke 概览（376 项）
 
 | 段 | 内容 | 数量 |
 |---|---|---|
@@ -150,7 +150,7 @@ kubectl apply -f k8s/                # K8s 部署
 | §12-16 | 5 业务模块 MVP（资产/人事/公文/行政/集成）| — |
 | §17-18 | 安全加固：RBAC 写守卫 403 + 登录限流 429（tower-governor）| — |
 
-> 各段数量为分组示意，合计以脚本实际输出为准（当前 **372/0**，见 `./scripts/oa-dev.sh smoke`）。
+> 各段数量为分组示意，合计以脚本实际输出为准（当前 **376/0**，见 `./scripts/oa-dev.sh smoke`）。
 
 ---
 
@@ -214,7 +214,7 @@ kubectl apply -f k8s/                # K8s 部署
 - 提交：Conventional Commits（`feat:` `fix:` `docs:` `test:` `ci:` …）
 - 分支：trunk-based + 短期 feature 分支
 - 代码：`cargo fmt` + `clippy -D warnings` + `pnpm lint` 全绿才合并
-- 测试：所有 PR 必须 smoke 372/0 + cargo test + mvn test
+- 测试：所有 PR 必须 smoke 376/0 + cargo test + mvn test
 - 安全：`.gitleaks.toml` pre-commit + 每周 audit
 
 ---
