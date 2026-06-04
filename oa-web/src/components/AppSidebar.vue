@@ -4,7 +4,14 @@
     :class="{ collapsed }"
   >
     <div class="logo-area">
+      <img
+        v-if="app.brandValue('sys.brand.logo')"
+        :src="app.brandValue('sys.brand.logo')"
+        class="logo-img"
+        alt="logo"
+      >
       <el-icon
+        v-else
         :size="22"
         class="logo-icon"
       >
@@ -136,6 +143,7 @@ const defaultOpens = computed(() => visibleMenus.value.filter(m => m.children?.l
   border-bottom: 1px solid rgba(255,255,255,0.04);
   color: #fff;
   .logo-icon { color: #67e8f9; }
+  .logo-img { width: 26px; height: 26px; border-radius: 6px; object-fit: cover; flex: none; }
   .logo-text {
     font-size: $fs-lg; font-weight: 700;
     letter-spacing: 1px;

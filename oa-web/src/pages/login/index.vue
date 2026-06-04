@@ -1,12 +1,24 @@
 <template>
   <div class="login-page">
     <!-- 左侧品牌区 -->
-    <aside class="brand-panel">
+    <aside
+      class="brand-panel"
+      :style="loginBg ? { backgroundImage: `url(${loginBg})`, backgroundSize: 'cover', backgroundPosition: 'center' } : undefined"
+    >
       <div class="aurora" />
       <div class="brand-content">
         <div class="brand-header">
           <div class="logo">
-            <el-icon :size="34">
+            <img
+              v-if="logoUrl"
+              :src="logoUrl"
+              class="logo-img"
+              alt="logo"
+            >
+            <el-icon
+              v-else
+              :size="34"
+            >
               <Cpu />
             </el-icon>
           </div>
@@ -164,14 +176,18 @@ const formRef = ref<FormInstance>()
 const loading = ref(false)
 const remember = ref(true)
 
-// 品牌配置（item1）：登录页系统名/版权可后台自定义（公开 /system/branding）
+// 品牌配置（item1）：登录页系统名/版权/Logo/背景可后台自定义（公开 /system/branding）
 const appName = ref('天行 OA')
 const copyright = ref('© 2026 天行集团')
+const logoUrl = ref('')
+const loginBg = ref('')
 onMounted(async () => {
   try {
     const b = await systemApi.getBranding()
     if (b?.['sys.app.name']) appName.value = b['sys.app.name']
     if (b?.['sys.brand.copyright']) copyright.value = b['sys.brand.copyright']
+    logoUrl.value = b?.['sys.brand.logo'] || ''
+    loginBg.value = b?.['sys.brand.loginBg'] || ''
   } catch {
     /* 后端未就绪时保留默认文案 */
   }
@@ -264,6 +280,8 @@ async function handleSubmit() {
     background: rgba(255,255,255,0.15);
     backdrop-filter: blur(10px);
     display: grid; place-items: center;
+    overflow: hidden;
+    .logo-img { width: 100%; height: 100%; object-fit: cover; }
   }
   .brand-name { font-size: $fs-xl; font-weight: 700; }
   .brand-tagline { font-size: $fs-xs; opacity: 0.7; letter-spacing: 0.5px; }
