@@ -11,10 +11,11 @@
         <Cpu />
       </el-icon>
       <!-- 不加过渡：与栏宽一起瞬间显隐，避免折叠时文字延后淡出而错位露脸 -->
+      <!-- 系统名读品牌 store（item1）：系统参数改 sys.app.name 后此处即时同步 -->
       <span
         v-if="!collapsed"
         class="logo-text"
-      >天行 OA</span>
+      >{{ app.appName }}</span>
     </div>
 
     <el-menu
@@ -102,10 +103,12 @@ import { useRoute } from 'vue-router'
 import { Cpu } from '@element-plus/icons-vue'
 import { menus, filterMenusByPerm } from '@/config/menu'
 import { useAuthStore } from '@/stores/auth'
+import { useAppStore } from '@/stores/app'
 
 defineProps<{ collapsed: boolean }>()
 const route = useRoute()
 const auth  = useAuthStore()
+const app   = useAppStore()
 
 // 按当前用户权限过滤菜单：普通用户看不到 admin 专属菜单，admin('*') 仍全开。
 const visibleMenus = computed(() => filterMenusByPerm(menus, (c) => auth.hasPerm(c)))

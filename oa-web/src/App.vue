@@ -7,8 +7,29 @@
 </template>
 
 <script setup lang="ts">
+import { onMounted } from 'vue'
 import zhCn from 'element-plus/es/locale/lang/zh-cn'
-// 路由顶层容器
+import { systemApi } from '@/api/system'
+import { useAppStore } from '@/stores/app'
+import { useAuthStore } from '@/stores/auth'
+
+// 启动即拉取品牌配置（公开接口 /system/branding），让系统名 / Logo / 版权全局生效（item1）。
+// 失败（后端未就绪）时静默保留默认品牌，不阻断应用。
+const app = useAppStore()
+const auth = useAuthStore()
+onMounted(async () => {
+  try {
+    const b = await systemApi.getBranding()
+    if (b) {
+      app.setBranding(b)
+      document.title = app.appName
+    }
+  } catch {
+    /* 保留默认品牌 */
+  }
+  // 已登录则同步用户偏好（item3 跨设备 / 刷新恢复）
+  if (auth.token) app.loadFromServer()
+})
 </script>
 
 <style scoped>

@@ -2,6 +2,7 @@ import { createRouter, createWebHistory, type RouteRecordRaw } from 'vue-router'
 import NProgress from 'nprogress'
 import 'nprogress/nprogress.css'
 import { useAuthStore } from '@/stores/auth'
+import { useAppStore } from '@/stores/app'
 import { orgApi } from '@/api/org'
 
 NProgress.configure({ showSpinner: false, trickleSpeed: 100 })
@@ -109,7 +110,8 @@ router.beforeEach(async (to) => {
 
 router.afterEach((to) => {
   NProgress.done()
-  if (to.meta?.title) document.title = `${to.meta.title} · 天行 OA`
+  // 标题品牌名读 app store（item1）：随系统参数 sys.app.name 动态变化
+  if (to.meta?.title) document.title = `${to.meta.title} · ${useAppStore().appName}`
 })
 
 export default router
