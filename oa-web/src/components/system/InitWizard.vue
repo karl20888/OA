@@ -34,9 +34,9 @@
           />
         </el-form-item>
         <el-form-item label="企业 Logo">
-          <el-input
+          <ImageUpload
             v-model="form.logo"
-            placeholder="图片 URL，留空用内置图标"
+            shape="square"
           />
         </el-form-item>
         <el-form-item label="版权信息">
@@ -46,9 +46,9 @@
           />
         </el-form-item>
         <el-form-item label="登录页背景">
-          <el-input
+          <ImageUpload
             v-model="form.loginBg"
-            placeholder="图片 URL，留空用默认极光背景"
+            shape="wide"
           />
         </el-form-item>
       </el-form>
@@ -59,16 +59,33 @@
         label-width="100px"
       >
         <el-form-item label="办公时间">
-          <el-input
-            v-model="form.officeTime"
-            placeholder="如 09:00-18:00"
+          <el-time-picker
+            is-range
+            format="HH:mm"
+            value-format="HH:mm"
+            range-separator="—"
+            start-placeholder="上班"
+            end-placeholder="下班"
+            :model-value="parseTimeRange(form.officeTime)"
+            @update:model-value="(v: any) => (form.officeTime = joinTimeRange(v))"
           />
         </el-form-item>
         <el-form-item label="时区">
-          <el-input
+          <el-select
             v-model="form.timezone"
+            filterable
+            allow-create
+            default-first-option
             placeholder="如 Asia/Shanghai"
-          />
+            style="width: 100%"
+          >
+            <el-option
+              v-for="t in TIMEZONE_OPTIONS"
+              :key="t.value"
+              :label="t.label"
+              :value="t.value"
+            />
+          </el-select>
         </el-form-item>
       </el-form>
 
@@ -150,6 +167,8 @@ import { reactive, ref, watch } from 'vue'
 import { ElMessage } from 'element-plus'
 import { systemApi } from '@/api/system'
 import { useAppStore } from '@/stores/app'
+import ImageUpload from '@/components/common/ImageUpload.vue'
+import { TIMEZONE_OPTIONS, parseTimeRange, joinTimeRange } from '@/config/settingsSchema'
 
 const props = defineProps<{ modelValue: boolean }>()
 const emit = defineEmits<{
