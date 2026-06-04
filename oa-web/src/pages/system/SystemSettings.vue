@@ -1,12 +1,20 @@
 <template>
   <div class="settings-page">
     <header class="page-header">
-      <h2 class="page-title">
-        系统设置
-      </h2>
-      <p class="page-subtitle">
-        日常配置 · 系统名 / Logo / 办公时段 / 安全策略 / 语言 —— 改完点右下角统一保存
-      </p>
+      <div class="ph-text">
+        <h2 class="page-title">
+          系统设置
+        </h2>
+        <p class="page-subtitle">
+          日常配置 · 系统名 / Logo / 办公时段 / 安全策略 / 语言 —— 改完点右下角统一保存
+        </p>
+      </div>
+      <el-button
+        :icon="MagicStick"
+        @click="wizardOpen = true"
+      >
+        初始化向导
+      </el-button>
     </header>
 
     <div class="settings-body">
@@ -139,15 +147,23 @@
         保存设置
       </el-button>
     </div>
+
+    <!-- 初始化向导（从系统参数页迁入）：一键配置品牌 / 办公 / 区域，保存后刷新本页 -->
+    <InitWizard
+      v-model="wizardOpen"
+      @saved="load"
+    />
   </div>
 </template>
 
 <script setup lang="ts">
 import { reactive, ref, onMounted, onBeforeUnmount, nextTick } from 'vue'
 import { ElMessage } from 'element-plus'
+import { MagicStick } from '@element-plus/icons-vue'
 import { systemApi } from '@/api/system'
 import { useAppStore } from '@/stores/app'
 import ImageUpload from '@/components/common/ImageUpload.vue'
+import InitWizard from '@/components/system/InitWizard.vue'
 import {
   SETTINGS_SCHEMA, TIMEZONE_OPTIONS, LOCALE_OPTIONS,
   parseTimeRange, joinTimeRange, splitCsv, allSettingKeys,
@@ -157,6 +173,7 @@ const app = useAppStore()
 const values = reactive<Record<string, string>>({})
 const loading = ref(false)
 const saving = ref(false)
+const wizardOpen = ref(false)
 const activeGroup = ref(SETTINGS_SCHEMA[0]?.key || '')
 
 /** 从后端拉全量参数，按 schema key 回填（键存在用其值——含空串，否则用默认值）。 */
@@ -224,6 +241,7 @@ onBeforeUnmount(() => io?.disconnect())
 @use '@/styles/variables.scss' as *;
 
 .settings-page { display: flex; flex-direction: column; gap: $sp-4; }
+.page-header { display: flex; justify-content: space-between; align-items: flex-start; gap: $sp-4; }
 .settings-body { display: flex; gap: $sp-5; align-items: flex-start; }
 
 .anchor {

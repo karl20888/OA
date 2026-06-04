@@ -68,7 +68,7 @@ const routes: RouteRecordRaw[] = [
 
       { path: 'system/dicts',        meta: { title: '字典管理',   icon: 'Document' },         component: () => import('@/pages/system/Dicts.vue') },
       { path: 'system/settings',     meta: { title: '系统设置',   icon: 'Setting' },          component: () => import('@/pages/system/SystemSettings.vue') },
-      { path: 'system/configs',      meta: { title: '系统参数（高级）', icon: 'Tools' },        component: () => import('@/pages/system/Configs.vue') },
+      { path: 'system/configs',      meta: { title: '系统参数', icon: 'Tools' },        component: () => import('@/pages/system/Configs.vue') },
       { path: 'system/logs',         meta: { title: '日志中心',   icon: 'DocumentChecked' },  component: () => import('@/pages/system/Logs.vue') },
       { path: 'system/perms',        meta: { title: '权限点',     icon: 'Lock' },             component: () => import('@/pages/system/Permissions.vue') },
       { path: 'system/perm-audit',   meta: { title: '权限审计',   icon: 'Warning' },          component: () => import('@/pages/system/PermAudit.vue') },
