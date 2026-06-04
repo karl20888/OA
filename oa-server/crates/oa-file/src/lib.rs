@@ -160,6 +160,17 @@ fn pct_encode(s: &str) -> String {
     out
 }
 
+/// 按文件头魔数判定是否为受支持的栅格图片。用于 branding 上传二次校验：
+/// 防止"声明 Content-Type: image/png 实为 SVG/HTML"绕过 mime 白名单（纵深防御，安全审查）。
+fn is_raster_image(d: &[u8]) -> bool {
+    d.starts_with(&[0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A]) // PNG
+        || d.starts_with(&[0xFF, 0xD8, 0xFF]) // JPEG
+        || d.starts_with(b"GIF87a")
+        || d.starts_with(b"GIF89a")
+        || (d.len() >= 12 && &d[0..4] == b"RIFF" && &d[8..12] == b"WEBP") // WEBP
+        || d.starts_with(b"BM") // BMP
+}
+
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct UploadQuery {
@@ -213,6 +224,12 @@ async fn upload(
             "文件超过上限 {}MB",
             st.max_size_mb
         )));
+    }
+    // 品牌图片公开内联返回，按文件头二次校验真为栅格图（堵住声明 image/* 实为 SVG/HTML 的伪装）。
+    if biz_type == "branding" && !is_raster_image(&data) {
+        return Err(AppError::BadRequest(
+            "品牌图片仅支持 PNG / JPEG / GIF / WEBP / BMP".into(),
+        ));
     }
 
     // 磁盘 key 仅用 uuid + 扩展名，原始名仅存 DB，杜绝路径穿越

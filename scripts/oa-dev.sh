@@ -1360,7 +1360,7 @@ except Exception: print('no')
   _contains "$(cat $ROOT/docs/管理员手册.md)" "fieldPerm"        "管理员手册含 fieldPerm"
   _contains "$(cat $ROOT/docs/FAQ.md)" "字段 \[days\]"             "FAQ 含字段权限问答"
   _contains "$(cat $ROOT/docs/验收报告.md)" "v1.0.0"             "验收报告标 v1.0.0"
-  _contains "$(cat $ROOT/README.md)" "376/0"                    "README 已更新到 376/0"
+  _contains "$(cat $ROOT/README.md)" "377/0"                    "README 已更新到 377/0"
 
   # ─── 10. 操作审计自动留痕 ───
   echo ""
@@ -1927,6 +1927,9 @@ except Exception: pass
   SID=$(echo "$SUP" | python3 -c 'import sys,json;print(json.load(sys.stdin)["data"]["id"])' 2>/dev/null)
   SBODY=$(curl -s "http://127.0.0.1:$RUST_PORT/api/v1/files/branding/$SID")
   _contains "$SBODY" "品牌图片不存在" "越权防护：非 branding 附件经公开端点不外泄"
+  # 魔数校验：非图片（声明 image/png）伪装成 branding 上传 → 被拒（纵深防御）
+  BFAKE=$(curl -fsS -X POST "${AUTH_H[@]}" -F "file=@$SMF;type=image/png" "http://127.0.0.1:$RUST_PORT/api/v1/files?bizType=branding")
+  _contains "$BFAKE" "仅支持" "魔数校验：非图片伪装 branding 上传被拒"
   # 清理
   curl -fsS -X DELETE "${AUTH_H[@]}" "http://127.0.0.1:$RUST_PORT/api/v1/files/$BID" >/dev/null 2>&1 || true
   [ -n "$SID" ] && curl -fsS -X DELETE "${AUTH_H[@]}" "http://127.0.0.1:$RUST_PORT/api/v1/files/$SID" >/dev/null 2>&1 || true
