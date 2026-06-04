@@ -44,6 +44,8 @@ pub fn sysmgmt_router(svc: SysMgmtService) -> Router {
         )
         // 品牌配置（公开，登录页/页脚读取）+ 节假日（item1）
         .route("/branding", get(get_branding))
+        // 密码复杂度策略（登录可读，供改密/新建表单 placeholder 与校验）P1-B
+        .route("/password-policy", get(get_password_policy))
         .route("/holidays", get(list_holidays).post(create_holiday))
         .route("/holidays/:id", axum::routing::delete(delete_holiday))
         .route("/logs/search", post(search_logs))
@@ -57,6 +59,22 @@ async fn get_branding(
     State(svc): State<SysMgmtService>,
 ) -> AppResult<ApiResponse<serde_json::Value>> {
     Ok(ApiResponse::ok(svc.brand_config().await?))
+}
+
+/// 密码复杂度策略（需登录）：返回规则 + 人类可读描述，供前端表单 placeholder / 校验提示。
+async fn get_password_policy(
+    State(svc): State<SysMgmtService>,
+    _user: AuthUser,
+) -> AppResult<ApiResponse<serde_json::Value>> {
+    let p = oa_auth::load_password_policy(svc.pool()).await?;
+    Ok(ApiResponse::ok(serde_json::json!({
+        "minLen": p.min_len,
+        "requireUpper": p.require_upper,
+        "requireLower": p.require_lower,
+        "requireDigit": p.require_digit,
+        "requireSpecial": p.require_special,
+        "describe": p.describe(),
+    })))
 }
 
 async fn batch_configs(

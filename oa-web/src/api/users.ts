@@ -16,6 +16,7 @@ export interface UserDTO {
   positionName?: string | null
   status: number     // 0 禁用 1 启用 2 离职
   isAdmin: boolean
+  expireDate?: string | null
   lastLoginAt?: string | null
   lastLoginIp?: string | null
   createdAt: string
@@ -50,6 +51,7 @@ export interface UserCreateReq {
   deptName?: string
   positionName?: string
   gender?: number
+  expireDate?: string
   remark?: string
   roleCodes?: string[]
 }
@@ -64,6 +66,7 @@ export interface UserUpdateReq {
   deptName?: string
   positionName?: string
   gender?: number
+  expireDate?: string
   remark?: string
   roleCodes?: string[]
 }

@@ -130,6 +130,7 @@ pub struct NewUser<'a> {
     pub dept_name: Option<&'a str>,
     pub position_name: Option<&'a str>,
     pub gender: Option<i64>,
+    pub expire_date: Option<&'a str>,
     pub remark: Option<&'a str>,
     pub creator_id: i64,
     pub is_admin: i64,
@@ -140,9 +141,9 @@ pub async fn insert_user(pool: &DbPool, u: NewUser<'_>) -> AppResult<i64> {
         pool,
         "INSERT INTO sys_user
             (username, password_hash, nickname, real_name, mobile, email, emp_no,
-             dept_id, dept_name, position_name, gender, remark, is_admin,
+             dept_id, dept_name, position_name, gender, expire_date, remark, is_admin,
              status, pwd_failed_cnt, created_by, updated_by)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, 0, ?, ?)",
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, 0, ?, ?)",
         u.username,
         u.password_hash,
         u.nickname,
@@ -154,6 +155,7 @@ pub async fn insert_user(pool: &DbPool, u: NewUser<'_>) -> AppResult<i64> {
         u.dept_name,
         u.position_name,
         u.gender,
+        u.expire_date,
         u.remark,
         u.is_admin,
         u.creator_id,
@@ -172,6 +174,7 @@ pub struct UpdateUser<'a> {
     pub dept_name: Option<&'a str>,
     pub position_name: Option<&'a str>,
     pub gender: Option<i64>,
+    pub expire_date: Option<&'a str>,
     pub remark: Option<&'a str>,
     pub updater_id: i64,
 }
@@ -188,6 +191,7 @@ pub async fn update_user(pool: &DbPool, id: i64, u: UpdateUser<'_>) -> AppResult
             dept_name    = COALESCE(?, dept_name),
             position_name= COALESCE(?, position_name),
             gender       = COALESCE(?, gender),
+            expire_date  = COALESCE(?, expire_date),
             remark       = COALESCE(?, remark),
             updated_by   = ?,
             updated_at   = {now}
@@ -203,6 +207,7 @@ pub async fn update_user(pool: &DbPool, id: i64, u: UpdateUser<'_>) -> AppResult
     .bind(u.dept_name)
     .bind(u.position_name)
     .bind(u.gender)
+    .bind(u.expire_date)
     .bind(u.remark)
     .bind(u.updater_id)
     .bind(id)

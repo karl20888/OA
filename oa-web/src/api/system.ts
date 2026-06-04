@@ -161,6 +161,10 @@ export const systemApi = {
   getBranding() {
     return http.get<any, Record<string, string>>('/system/branding', { silent: true })
   },
+  // 密码复杂度策略（P1-B，登录可读）：供改密/新建表单 placeholder 与校验
+  getPasswordPolicy() {
+    return http.get<any, PasswordPolicy>('/system/password-policy')
+  },
   batchConfigs(items: { configKey: string; configValue: string }[]) {
     return http.put<any, { updated: number }>('/system/configs/batch', { items })
   },
@@ -184,4 +188,14 @@ export interface Holiday {
   name: string
   kind: string
   createdAt: string
+}
+
+// 密码复杂度策略（P1-B）：与后端 GET /system/password-policy 对齐
+export interface PasswordPolicy {
+  minLen: number
+  requireUpper: boolean
+  requireLower: boolean
+  requireDigit: boolean
+  requireSpecial: boolean
+  describe: string
 }

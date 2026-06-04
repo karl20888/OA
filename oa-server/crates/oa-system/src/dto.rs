@@ -19,7 +19,8 @@ pub struct UserListQuery {
 pub struct UserCreateReq {
     #[validate(length(min = 2, max = 64))]
     pub username: String,
-    #[validate(length(min = 6, max = 128))]
+    // 复杂度交 PasswordPolicy（sys.password.*）在 service 层校验；此处仅非空 + 超长上限。
+    #[validate(length(min = 1, max = 128))]
     pub password: String,
     #[validate(length(min = 1, max = 64))]
     pub nickname: String,
@@ -31,6 +32,8 @@ pub struct UserCreateReq {
     pub dept_name: Option<String>,
     pub position_name: Option<String>,
     pub gender: Option<i64>,
+    /// 账号有效期（YYYY-MM-DD，可空 / 空串 = 永久）。P1-B。
+    pub expire_date: Option<String>,
     pub remark: Option<String>,
     #[serde(default)]
     pub role_codes: Vec<String>,
@@ -48,6 +51,8 @@ pub struct UserUpdateReq {
     pub dept_name: Option<String>,
     pub position_name: Option<String>,
     pub gender: Option<i64>,
+    /// 账号有效期（YYYY-MM-DD，空串 = 永久）。P1-B。
+    pub expire_date: Option<String>,
     pub remark: Option<String>,
     pub role_codes: Option<Vec<String>>,
 }
@@ -55,7 +60,8 @@ pub struct UserUpdateReq {
 #[derive(Debug, Deserialize, Validate)]
 #[serde(rename_all = "camelCase")]
 pub struct ResetPasswordReq {
-    #[validate(length(min = 6, max = 128))]
+    // 复杂度交 PasswordPolicy（sys.password.*）在 service 层校验；此处仅非空 + 超长上限。
+    #[validate(length(min = 1, max = 128))]
     pub new_password: String,
 }
 
@@ -77,6 +83,7 @@ pub struct UserDTO {
     pub position_name: Option<String>,
     pub status: i64,
     pub is_admin: bool,
+    pub expire_date: Option<String>,
     pub last_login_at: Option<String>,
     pub last_login_ip: Option<String>,
     pub created_at: String,
@@ -111,6 +118,7 @@ impl UserDTO {
             position_name: row.position_name,
             status: row.status,
             is_admin: row.is_admin == 1,
+            expire_date: row.expire_date,
             last_login_at: row.last_login_at,
             last_login_ip: row.last_login_ip,
             created_at: row.created_at,

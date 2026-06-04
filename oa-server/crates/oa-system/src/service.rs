@@ -141,6 +141,11 @@ impl UserService {
                 req.username
             )));
         }
+        // 密码复杂度校验（系统参数 sys.password.*，可后台配置）
+        oa_auth::load_password_policy(&self.pool)
+            .await?
+            .validate(&req.password)
+            .map_err(AppError::Business)?;
         let hash = password::hash(&req.password)
             .map_err(|e| AppError::Internal(format!("password hash: {e}")))?;
         let id = repo::insert_user(
@@ -157,6 +162,7 @@ impl UserService {
                 dept_name: req.dept_name.as_deref(),
                 position_name: req.position_name.as_deref(),
                 gender: req.gender,
+                expire_date: req.expire_date.as_deref(),
                 remark: req.remark.as_deref(),
                 creator_id,
                 is_admin: 0,
@@ -199,6 +205,7 @@ impl UserService {
                 dept_name: req.dept_name.as_deref(),
                 position_name: req.position_name.as_deref(),
                 gender: req.gender,
+                expire_date: req.expire_date.as_deref(),
                 remark: req.remark.as_deref(),
                 updater_id,
             },
@@ -244,6 +251,11 @@ impl UserService {
         req: ResetPasswordReq,
         operator_id: i64,
     ) -> AppResult<()> {
+        // 密码复杂度校验（系统参数 sys.password.*）
+        oa_auth::load_password_policy(&self.pool)
+            .await?
+            .validate(&req.new_password)
+            .map_err(AppError::Business)?;
         let hash = password::hash(&req.new_password)
             .map_err(|e| AppError::Internal(format!("password hash: {e}")))?;
         repo::set_password(&self.pool, id, &hash, operator_id).await

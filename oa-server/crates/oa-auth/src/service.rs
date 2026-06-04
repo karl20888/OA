@@ -1,4 +1,6 @@
-use oa_common::{AppError, AppResult};
+use std::collections::HashMap;
+
+use oa_common::{AppError, AppResult, PasswordPolicy};
 use oa_infra::DbPool;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -73,7 +75,9 @@ pub struct ProfileUpdateReq {
 pub struct ChangePasswordReq {
     #[validate(length(min = 1))]
     pub old_password: String,
-    #[validate(length(min = 6, max = 128))]
+    // 长度/复杂度交由 PasswordPolicy（系统参数 sys.password.*）在 service 层统一校验；
+    // 此处仅保留非空与超长上限（防 argon2 异常）。
+    #[validate(length(min = 1, max = 128))]
     pub new_password: String,
 }
 
@@ -125,6 +129,22 @@ fn default_prefs() -> Value {
     })
 }
 
+/// 从系统参数 `sys.password.*` 读取并构造密码复杂度策略（P1-B）。
+/// 放在 oa-auth（oa-system 的依赖）以便「改密 / 用户新建 / 重置密码」三处复用，零重复。
+pub async fn load_password_policy(pool: &DbPool) -> AppResult<PasswordPolicy> {
+    let rows: Vec<(String, Option<String>)> = sqlx::query_as(
+        "SELECT config_key, config_value FROM sys_config
+         WHERE deleted_at IS NULL AND config_key LIKE 'sys.password.%'",
+    )
+    .fetch_all(pool)
+    .await?;
+    let map: HashMap<String, String> = rows
+        .into_iter()
+        .filter_map(|(k, v)| v.map(|vv| (k, vv)))
+        .collect();
+    Ok(PasswordPolicy::from_map(&map))
+}
+
 #[derive(Clone)]
 pub struct AuthService {
     jwt: JwtTokenProvider,
@@ -145,6 +165,8 @@ struct LoginUserRow {
     pwd_failed_cnt: i64,
     /// 由 SQL CASE 计算：当前是否处于锁定中（1 锁定 / 0 正常）
     locked: i64,
+    /// 由 SQL CASE 计算：账号是否已过有效期（1 过期 / 0 正常）
+    expired: i64,
 }
 
 impl AuthService {
@@ -166,10 +188,13 @@ impl AuthService {
             "SELECT id, username, nickname, avatar_url, password_hash, status, is_admin,
                     token_version, pwd_failed_cnt,
                     CASE WHEN locked_until IS NOT NULL AND locked_until > {now}
-                         THEN 1 ELSE 0 END AS locked
+                         THEN 1 ELSE 0 END AS locked,
+                    CASE WHEN expire_date IS NOT NULL AND expire_date != '' AND expire_date < {today}
+                         THEN 1 ELSE 0 END AS expired
              FROM sys_user
              WHERE username = ? AND deleted_at IS NULL",
-            now = oa_infra::dialect::NOW
+            now = oa_infra::dialect::NOW,
+            today = oa_infra::dialect::TODAY
         ))
         .bind(&req.username)
         .fetch_optional(&self.pool)
@@ -198,6 +223,13 @@ impl AuthService {
             self.log_login(Some(row.id), &row.username, false, "disabled")
                 .await;
             return Err(AppError::Business("账号已禁用或离职".into()));
+        }
+
+        // 账号有效期校验（P1-B）：expire_date 早于今天则拒绝登录
+        if row.expired == 1 {
+            self.log_login(Some(row.id), &row.username, false, "expired")
+                .await;
+            return Err(AppError::Business("账号已过有效期，请联系管理员".into()));
         }
 
         // argon2 校验是 CPU 密集(内存硬)操作,直接在 async 任务里跑会阻塞 tokio 工作线程,
@@ -439,6 +471,10 @@ impl AuthService {
         if !ok {
             return Err(AppError::Business("原密码错误".into()));
         }
+
+        // 密码复杂度校验（系统参数 sys.password.*，可后台配置）
+        let policy = load_password_policy(&self.pool).await?;
+        policy.validate(&req.new_password).map_err(AppError::Business)?;
 
         let new_hash = password::hash(&req.new_password)
             .map_err(|e| AppError::Internal(format!("password hash: {e}")))?;
