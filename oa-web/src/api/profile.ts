@@ -31,6 +31,13 @@ export interface ChangePasswordReq {
   newPassword: string
 }
 
+/** 工作台单个可配置区块的布局项（顺序 + 显隐）。 */
+export interface WorkbenchBlockLayout {
+  key: string
+  visible: boolean
+  order: number
+}
+
 export interface Preferences {
   theme: 'light' | 'dark' | 'auto'
   language: string
@@ -38,6 +45,8 @@ export interface Preferences {
   pageSize: number
   notifyEnabled: boolean
   fontSize?: 'small' | 'normal' | 'large'
+  /** 工作台拖拽自定义布局（需求 3.3）；缺省时前端按默认顺序全显示。 */
+  workbenchLayout?: WorkbenchBlockLayout[]
 }
 
 export const profileApi = {
