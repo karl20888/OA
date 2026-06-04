@@ -178,6 +178,11 @@ async fn upload(
     if biz_type.is_empty() {
         return Err(AppError::BadRequest("bizType 非法".into()));
     }
+    // 品牌图片（Logo/登录背景）经公开端点免登可读，故上传门槛对齐品牌配置写权限，
+    // 防止仅持 file.upload 的普通员工在公司域名下托管公开内容（安全审查 Medium）。
+    if biz_type == "branding" {
+        oa_org::ensure_perm(&st.pool, u.user_id, "system.config.edit").await?;
+    }
 
     let mut file_name = String::new();
     let mut mime: Option<String> = None;
@@ -322,14 +327,31 @@ async fn view_branding(State(st): State<FileState>, Path(id): Path<i64>) -> AppR
     .await?
     .ok_or_else(|| AppError::NotFound("品牌图片不存在".into()))?;
 
+    // 仅放行栅格图片类型；明确排除 image/svg+xml（SVG 可内嵌 <script>/javascript: →
+    // 经公开端点内联返回会形成存储型 XSS）。安全审查 High。
     let mime = row.mime.clone().unwrap_or_default();
-    if !mime.starts_with("image/") {
+    let allowed = matches!(
+        mime.as_str(),
+        "image/png"
+            | "image/jpeg"
+            | "image/jpg"
+            | "image/gif"
+            | "image/webp"
+            | "image/bmp"
+            | "image/x-icon"
+            | "image/vnd.microsoft.icon"
+    );
+    if !allowed {
         return Err(AppError::NotFound("品牌图片不存在".into()));
     }
     let bytes = st.store.get(&row.storage_key).await?;
     Response::builder()
         .header(header::CONTENT_TYPE, mime)
-        .header(header::CACHE_CONTROL, "public, max-age=86400")
+        // 短缓存 + 强制重验证：缩小"删图后旧内容仍被缓存"的窗口（安全审查 Medium）。
+        .header(
+            header::CACHE_CONTROL,
+            "public, max-age=3600, must-revalidate",
+        )
         .body(Body::from(bytes))
         .map_err(|e| AppError::Internal(format!("构造图片响应失败: {e}")))
 }
