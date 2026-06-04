@@ -474,7 +474,9 @@ impl AuthService {
 
         // 密码复杂度校验（系统参数 sys.password.*，可后台配置）
         let policy = load_password_policy(&self.pool).await?;
-        policy.validate(&req.new_password).map_err(AppError::Business)?;
+        policy
+            .validate(&req.new_password)
+            .map_err(AppError::Business)?;
 
         let new_hash = password::hash(&req.new_password)
             .map_err(|e| AppError::Internal(format!("password hash: {e}")))?;
