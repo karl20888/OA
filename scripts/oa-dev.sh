@@ -399,6 +399,13 @@ smoke() {
   _contains "$W" '<div id="app"' "Vite 静态首页含 #app 挂载点"
 
   echo ""
+  echo "── 5.0 登录验证码接口（默认关闭）──"
+  CAP=$(curl -fsS http://127.0.0.1:$RUST_PORT/api/v1/auth/captcha)
+  _contains "$CAP" '"enabled":false' "默认未开启时 /auth/captcha 返回 enabled=false"
+  CAPCODE=$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:$RUST_PORT/api/v1/auth/captcha)
+  _eq "$CAPCODE" "200" "/auth/captcha 公开可达返回 200"
+
+  echo ""
   echo "── 5. 登录 → JWT ──"
   RESP=$(curl -fsS -X POST http://127.0.0.1:$RUST_PORT/api/v1/auth/login \
     -H 'Content-Type: application/json' \
@@ -1360,7 +1367,7 @@ except Exception: print('no')
   _contains "$(cat $ROOT/docs/管理员手册.md)" "fieldPerm"        "管理员手册含 fieldPerm"
   _contains "$(cat $ROOT/docs/FAQ.md)" "字段 \[days\]"             "FAQ 含字段权限问答"
   _contains "$(cat $ROOT/docs/验收报告.md)" "v1.0.0"             "验收报告标 v1.0.0"
-  _contains "$(cat $ROOT/README.md)" "377/0"                    "README 已更新到 377/0"
+  _contains "$(cat $ROOT/README.md)" "379/0"                    "README 已更新到 379/0"
 
   # ─── 10. 操作审计自动留痕 ───
   echo ""

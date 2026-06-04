@@ -344,7 +344,7 @@
             v-model="form.password"
             type="password"
             show-password
-            placeholder="≥ 6 位"
+            :placeholder="pwdPlaceholder"
           />
         </el-form-item>
         <el-form-item
@@ -456,7 +456,7 @@
             v-model="resetForm.newPassword"
             type="password"
             show-password
-            placeholder="≥ 6 位"
+            :placeholder="pwdPlaceholder"
           />
         </el-form-item>
       </el-form>
@@ -536,9 +536,12 @@ import { Search, Refresh, Plus, Upload, Download, Phone } from '@element-plus/ic
 import { userApi, type UserDTO } from '@/api/users'
 import { orgApi, type DeptDTO, type RoleDTO, type PositionDTO } from '@/api/org'
 import { useAuthStore } from '@/stores/auth'
+import { usePasswordPolicy } from '@/composables/usePasswordPolicy'
 import OrgTreeSelect from '@/components/common/OrgTreeSelect.vue'
 
 const auth = useAuthStore()
+// 密码策略（与系统设置 sys.password.* 对齐）：新建 / 重置密码框共用动态 placeholder 与校验
+const { loadPolicy: loadPwdPolicy, validator: pwdValidator, placeholder: pwdPlaceholder } = usePasswordPolicy()
 const treeKw = ref('')
 const treeRef = ref<any>(null)
 watch(treeKw, v => treeRef.value?.filter(v))
@@ -627,7 +630,7 @@ const form = reactive({
 })
 const formRules: FormRules = {
   username: [{ required: true, min: 2, max: 64, message: '2-64 位', trigger: 'blur' }],
-  password: [{ required: true, min: 6, max: 128, message: '≥ 6 位', trigger: 'blur' }],
+  password: [{ required: true, validator: pwdValidator, trigger: 'blur' }],
   nickname: [{ required: true, min: 1, max: 64, message: '必填', trigger: 'blur' }],
   mobile: [
     {
@@ -657,6 +660,7 @@ function openCreate() {
   formMode.value = 'create'
   editingId.value = ''
   clearForm()
+  loadPwdPolicy()
   formOpen.value = true
 }
 
@@ -724,7 +728,7 @@ const resetSubmitting = ref(false)
 const resetForm_ = reactive({ id: '', username: '', nickname: '', newPassword: '' })
 const resetForm = resetForm_
 const resetRules: FormRules = {
-  newPassword: [{ required: true, min: 6, max: 128, message: '≥ 6 位', trigger: 'blur' }],
+  newPassword: [{ required: true, validator: pwdValidator, trigger: 'blur' }],
 }
 
 function openReset(row: UserDTO) {
@@ -732,6 +736,7 @@ function openReset(row: UserDTO) {
   resetForm.username = row.username
   resetForm.nickname = row.nickname
   resetForm.newPassword = ''
+  loadPwdPolicy()
   resetOpen.value = true
 }
 

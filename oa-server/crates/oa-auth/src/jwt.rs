@@ -29,10 +29,29 @@ pub struct Claims {
     pub tv: i64,
 }
 
+/// 验证码有效期（秒）：短过期 + 前端每次刷新换新 token，缓解无状态 token 的重放。
+const CAPTCHA_TTL_SECS: i64 = 120;
+
+/// 验证码 token 的 claims：与 [`Claims`] 完全独立——只承载验证码答案与过期，
+/// 不含 uid/typ/jti/tv，故 captcha token 与 access/refresh token 因结构不同无法互相冒充。
+#[derive(Debug, Clone, Serialize, Deserialize)]
+struct CaptchaClaims {
+    /// 固定为 "captcha"，标识用途
+    sub: String,
+    /// 答案的 keyed SHA-256 摘要（hex）——明文答案不入 token，无 secret 无法逆推。
+    digest: String,
+    /// 签发时间（秒）
+    iat: i64,
+    /// 过期时间（秒）
+    exp: i64,
+}
+
 #[derive(Clone)]
 pub struct JwtTokenProvider {
     enc: EncodingKey,
     dec: DecodingKey,
+    /// 原始 secret 字节：仅用于验证码答案的 keyed 摘要（captcha digest）。
+    secret: Vec<u8>,
     access_hours: i64,
     refresh_hours: i64,
 }
@@ -42,6 +61,7 @@ impl JwtTokenProvider {
         Self {
             enc: EncodingKey::from_secret(secret.as_bytes()),
             dec: DecodingKey::from_secret(secret.as_bytes()),
+            secret: secret.as_bytes().to_vec(),
             access_hours,
             refresh_hours,
         }
@@ -129,6 +149,36 @@ impl JwtTokenProvider {
     pub fn verify(&self, token: &str) -> Result<Claims, JwtError> {
         let data = decode::<Claims>(token, &self.dec, &Validation::default())?;
         Ok(data.claims)
+    }
+
+    /// 签发验证码 token：承载小写答案 `code`，默认 120 秒过期，复用同一 enc key。
+    pub fn sign_captcha(&self, code: &str) -> Result<String, JwtError> {
+        self.sign_captcha_ttl(code, CAPTCHA_TTL_SECS)
+    }
+
+    /// 内部：以指定 ttl 签发验证码 token（测试用负 ttl 构造过期 token）。
+    fn sign_captcha_ttl(&self, code: &str, ttl_secs: i64) -> Result<String, JwtError> {
+        let now = Utc::now();
+        let claims = CaptchaClaims {
+            sub: "captcha".into(),
+            // 只存答案的 keyed 摘要，明文答案不入 token。
+            digest: crate::captcha::digest(&self.secret, &code.to_ascii_lowercase()),
+            iat: now.timestamp(),
+            exp: (now + Duration::seconds(ttl_secs)).timestamp(),
+        };
+        encode(&Header::default(), &claims, &self.enc)
+    }
+
+    /// 校验验证码 token：验签 + 验 exp（失败返回 `Err`），再以 keyed 摘要比对用户输入
+    /// （忽略大小写与首尾空白）。`Ok(true)` 答案匹配，`Ok(false)` 答案不符。
+    pub fn verify_captcha(&self, token: &str, input: &str) -> Result<bool, JwtError> {
+        // 默认 leeway 为 60s，会把 120s 有效期实际放大到 ~180s；验证码讲求短时效，
+        // 收紧到 5s（仅容忍轻微时钟偏移），同时缩小重放窗口。
+        let mut validation = Validation::default();
+        validation.leeway = 5;
+        let data = decode::<CaptchaClaims>(token, &self.dec, &validation)?;
+        let want = crate::captcha::digest(&self.secret, &input.trim().to_ascii_lowercase());
+        Ok(want == data.claims.digest)
     }
 }
 
@@ -261,5 +311,72 @@ mod tests {
         parts[2] = Box::leak(sig.into_boxed_str());
         let bad_token = parts.join(".");
         assert!(p.verify(&bad_token).is_err(), "篡改签名后不应验签成功");
+    }
+
+    // ── 验证码 token：忽略大小写/空白比对，错答案返回 Ok(false) ───────
+    #[test]
+    fn captcha_sign_then_verify_matches_case_insensitive() {
+        let p = provider();
+        let token = p.sign_captcha("ab3k").unwrap();
+        assert_eq!(p.verify_captcha(&token, "ab3k"), Ok(true), "答案应匹配");
+        assert_eq!(p.verify_captcha(&token, "AB3K"), Ok(true), "应忽略大小写");
+        assert_eq!(
+            p.verify_captcha(&token, " ab3k "),
+            Ok(true),
+            "应忽略首尾空白"
+        );
+        assert_eq!(
+            p.verify_captcha(&token, "zzzz"),
+            Ok(false),
+            "错答案应返回 false"
+        );
+    }
+
+    // ── 安全：token 因答案而异，且只认自己的答案（摘要确实嵌入 token）──
+    #[test]
+    fn captcha_tokens_differ_by_answer() {
+        let p = provider();
+        // 同一时刻、不同答案 → digest 不同 → token 不同
+        let t1 = p.sign_captcha_ttl("aaaa", 120).unwrap();
+        let t2 = p.sign_captcha_ttl("bbbb", 120).unwrap();
+        assert_ne!(t1, t2, "不同答案应产生不同 token");
+        assert_eq!(p.verify_captcha(&t1, "aaaa"), Ok(true), "t1 只认 aaaa");
+        assert_eq!(p.verify_captcha(&t1, "bbbb"), Ok(false), "t1 不认 bbbb");
+    }
+
+    // ── 验证码 token：错误 secret 验签失败 ──────────────────────────
+    #[test]
+    fn captcha_verify_with_wrong_secret_fails() {
+        let p1 = provider();
+        let p2 = JwtTokenProvider::new("other-secret-other-secret-other-secret", 1, 24);
+        let token = p1.sign_captcha("ab3k").unwrap();
+        assert!(
+            p2.verify_captcha(&token, "ab3k").is_err(),
+            "错误 secret 不应验签成功"
+        );
+    }
+
+    // ── 验证码 token：过期后验签失败 ────────────────────────────────
+    #[test]
+    fn captcha_expired_token_fails() {
+        let p = provider();
+        // ttl 远小于 leeway(5s) → 确定过期
+        let token = p.sign_captcha_ttl("ab3k", -30).unwrap();
+        assert!(
+            p.verify_captcha(&token, "ab3k").is_err(),
+            "过期验证码不应通过"
+        );
+    }
+
+    // ── 安全隔离：access token 因结构不同不能冒充验证码 token ────────
+    #[test]
+    fn access_token_cannot_be_used_as_captcha() {
+        let p = provider();
+        let at = p.sign_access(1, "u", 0).unwrap();
+        // access token 缺少 digest 字段 → 反序列化为 CaptchaClaims 失败
+        assert!(
+            p.verify_captcha(&at, "x").is_err(),
+            "access token 不应被当作验证码 token"
+        );
     }
 }

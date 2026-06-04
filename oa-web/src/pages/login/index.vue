@@ -114,6 +114,41 @@
             </el-input>
           </el-form-item>
 
+          <el-form-item
+            v-if="captchaEnabled || captchaError"
+            prop="captcha"
+          >
+            <div class="captcha-row">
+              <el-input
+                v-model="form.captcha"
+                class="captcha-box"
+                placeholder="验证码"
+                maxlength="6"
+                autocomplete="off"
+                @keyup.enter="handleSubmit"
+              >
+                <template #prefix>
+                  <el-icon><Picture /></el-icon>
+                </template>
+              </el-input>
+              <img
+                v-if="captchaImg"
+                :src="captchaImg"
+                class="captcha-img"
+                alt="验证码"
+                title="看不清？点击换一张"
+                @click="loadCaptcha"
+              >
+              <el-button
+                v-else
+                class="captcha-retry"
+                @click="loadCaptcha"
+              >
+                点击重试
+              </el-button>
+            </div>
+          </el-form-item>
+
           <div class="form-row">
             <el-checkbox v-model="remember">
               记住我
@@ -160,10 +195,11 @@
 <script setup lang="ts">
 import { reactive, ref, markRaw, onMounted } from 'vue'
 import { systemApi } from '@/api/system'
+import { authApi } from '@/api/auth'
 import { useRouter, useRoute } from 'vue-router'
 import { ElMessage, type FormInstance, type FormRules } from 'element-plus'
 import {
-  User, Lock, Cpu, Connection, Lightning, DataAnalysis, SetUp,
+  User, Lock, Cpu, Connection, Lightning, DataAnalysis, SetUp, Picture,
 } from '@element-plus/icons-vue'
 import { useAuthStore } from '@/stores/auth'
 import { useAppStore } from '@/stores/app'
@@ -191,17 +227,45 @@ onMounted(async () => {
   } catch {
     /* 后端未就绪时保留默认文案 */
   }
+  loadCaptcha()
 })
 
 const isDev = import.meta.env.DEV
 const form = reactive({
   username: isDev ? 'admin' : '',
   password: isDev ? 'Admin@123456' : '',
+  captcha: '',
 })
+
+// 验证码：仅当系统在「安全策略」开启 sys.login.captcha 时出现
+const captchaEnabled = ref(false)
+const captchaToken = ref('')
+const captchaImg = ref('')       // data URI（<img> 加载，隔离 SVG 脚本执行）
+const captchaError = ref(false)  // 接口失败 → 显示「点击重试」，不静默放过（防死锁）
+
+async function loadCaptcha() {
+  captchaError.value = false
+  try {
+    const c = await authApi.getCaptcha()
+    captchaEnabled.value = c.enabled
+    captchaToken.value = c.token || ''
+    captchaImg.value = c.enabled && c.svg ? `data:image/svg+xml;base64,${btoa(c.svg)}` : ''
+  } catch {
+    captchaError.value = true
+    captchaImg.value = ''
+  }
+}
 
 const rules: FormRules = {
   username: [{ required: true, min: 2, max: 64, message: '请输入用户名', trigger: 'blur' }],
   password: [{ required: true, min: 6, max: 128, message: '请输入密码', trigger: 'blur' }],
+  captcha: [{
+    validator: (_r, v: string, cb: (e?: Error) => void) => {
+      if (captchaEnabled.value && !v) cb(new Error('请输入验证码'))
+      else cb()
+    },
+    trigger: 'blur',
+  }],
 }
 
 const features = [
@@ -222,11 +286,17 @@ async function handleSubmit() {
   if (!ok) return
   loading.value = true
   try {
-    await auth.login(form.username, form.password)
+    await auth.login(form.username, form.password, form.captcha, captchaToken.value)
     app.loadFromServer() // 同步该用户的个性化偏好（item3 跨设备）
     ElMessage({ type: 'success', message: `欢迎，${auth.user?.nickname}`, duration: 1500 })
     const redirect = (route.query.redirect as string) || '/portal'
     router.replace(redirect)
+  } catch {
+    // 登录失败（含验证码错/过期）：刷新验证码并清空输入，避免拿旧 token 重试
+    if (captchaEnabled.value || captchaError.value) {
+      form.captcha = ''
+      await loadCaptcha()
+    }
   } finally {
     loading.value = false
   }
@@ -345,6 +415,16 @@ async function handleSubmit() {
   margin-bottom: $sp-5;
   .link { color: var(--brand-primary); font-size: $fs-sm; }
   .link:hover { text-decoration: underline; }
+}
+.captcha-row {
+  display: flex; gap: $sp-3; align-items: center; width: 100%;
+  .captcha-box { flex: 1; }
+  .captcha-img {
+    height: 40px; width: 120px; flex-shrink: 0;
+    border-radius: $radius-sm; border: 1px solid $border-base;
+    cursor: pointer; background: #fff;
+  }
+  .captcha-retry { flex-shrink: 0; height: 40px; }
 }
 .submit {
   width: 100%; height: 44px; font-size: $fs-md; letter-spacing: 4px;

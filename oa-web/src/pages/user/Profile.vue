@@ -197,7 +197,7 @@ import { useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox, type FormInstance, type FormRules } from 'element-plus'
 import { Lock } from '@element-plus/icons-vue'
 import { profileApi, type ProfileDTO } from '@/api/profile'
-import { systemApi, type PasswordPolicy } from '@/api/system'
+import { usePasswordPolicy } from '@/composables/usePasswordPolicy'
 import { useAuthStore } from '@/stores/auth'
 
 const auth = useAuthStore()
@@ -258,23 +258,12 @@ const pwdOpen = ref(false)
 const pwdSaving = ref(false)
 const pwdRef = ref<FormInstance>()
 const pwd = reactive({ oldPassword: '', newPassword: '', confirm: '' })
-// 密码复杂度策略（系统参数 sys.password.*，可后台配置）：placeholder 与校验动态取，
-// 完整复杂度由后端兜底（返回错误经 ElMessage 提示）。
-const policy = ref<PasswordPolicy>({
-  minLen: 6, requireUpper: false, requireLower: false,
-  requireDigit: false, requireSpecial: false, describe: '请输入新密码',
-})
-async function loadPolicy() {
-  try { policy.value = await systemApi.getPasswordPolicy() } catch { /* 保留默认 */ }
-}
+// 密码复杂度策略（系统参数 sys.password.*）：placeholder 与完整复杂度校验由 composable 统一提供，
+// 与新建用户 / 重置密码同源；后端仍是权威兜底。
+const { policy, loadPolicy, validator: pwdValidator } = usePasswordPolicy()
 const pwdRules: FormRules = {
   oldPassword: [{ required: true, message: '请输入原密码', trigger: 'blur' }],
-  newPassword: [{
-    required: true,
-    validator: (_r, v, cb) =>
-      (!v || v.length < policy.value.minLen ? cb(new Error(policy.value.describe)) : cb()),
-    trigger: 'blur',
-  }],
+  newPassword: [{ required: true, validator: pwdValidator, trigger: 'blur' }],
   confirm: [{
     validator: (_r, v, cb) => (v === pwd.newPassword ? cb() : cb(new Error('两次输入不一致'))),
     trigger: 'blur',

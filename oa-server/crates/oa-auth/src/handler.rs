@@ -1,13 +1,23 @@
-use axum::{extract::State, routing::post, Json, Router};
+use axum::{
+    extract::State,
+    routing::{get, post},
+    Json, Router,
+};
 use oa_common::{ApiResponse, AppError, AppResult};
 use validator::Validate;
 
-use crate::{AuthService, AuthUser, LoginRequest, LoginResponse, RefreshRequest, RefreshResponse};
+use crate::{
+    AuthService, AuthUser, CaptchaResponse, LoginRequest, LoginResponse, RefreshRequest,
+    RefreshResponse,
+};
 
 /// 仅 /login 的子路由，单独拆出以便外层对其挂限流层（tower-governor）。
 /// 与 `router` 共享同一 `AuthService` state。
 pub fn login_router(svc: AuthService) -> Router {
-    Router::new().route("/login", post(login)).with_state(svc)
+    Router::new()
+        .route("/login", post(login))
+        .route("/captcha", get(captcha))
+        .with_state(svc)
 }
 
 /// 除 /login 外的认证路由（logout/refresh/me），不挂限流。
@@ -27,6 +37,11 @@ async fn login(
         .map_err(|e| AppError::BadRequest(e.to_string()))?;
     let resp = svc.login(req).await?;
     Ok(ApiResponse::ok(resp))
+}
+
+/// 获取登录验证码（公开）：开关关闭时返回 `enabled=false`，开启时返回 token + SVG。
+async fn captcha(State(svc): State<AuthService>) -> AppResult<ApiResponse<CaptchaResponse>> {
+    Ok(ApiResponse::ok(svc.issue_captcha().await?))
 }
 
 /// 登出：递增当前用户 token_version，使其名下所有已签发 token 立即失效。

@@ -15,6 +15,10 @@ pub struct LoginRequest {
     pub username: String,
     #[validate(length(min = 6, max = 128))]
     pub password: String,
+    /// 验证码用户输入（仅当 `sys.login.captcha` 开启时校验）
+    pub captcha: Option<String>,
+    /// `/auth/captcha` 下发的无状态验证码 token（serde: captchaToken）
+    pub captcha_token: Option<String>,
 }
 
 #[derive(Debug, Serialize)]
@@ -35,6 +39,19 @@ pub struct LoginResponse {
     pub refresh_token: String,
     pub expires_in: i64,
     pub user: UserInfo,
+}
+
+/// `/auth/captcha` 响应：开关关闭时仅 `enabled=false`；开启时附带 token 与 SVG。
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CaptchaResponse {
+    pub enabled: bool,
+    /// 无状态验证码 token（登录时回传）
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub token: Option<String>,
+    /// 原始 SVG 字符串；前端包成 data URI 用 `<img>` 加载（隔离脚本执行）
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub svg: Option<String>,
 }
 
 #[derive(Debug, Deserialize, Validate)]
@@ -183,7 +200,55 @@ impl AuthService {
     /// 锁定时长（分钟）
     const LOCK_MINUTES: i64 = 30;
 
+    /// 读取「登录验证码」开关（`sys.login.captcha`，值 "1" 为开）。
+    async fn captcha_enabled(&self) -> bool {
+        let row: Option<(Option<String>,)> = sqlx::query_as(
+            "SELECT config_value FROM sys_config
+             WHERE config_key = 'sys.login.captcha' AND deleted_at IS NULL",
+        )
+        .fetch_optional(&self.pool)
+        .await
+        .ok()
+        .flatten();
+        matches!(row, Some((Some(v),)) if v == "1")
+    }
+
+    /// 签发验证码：开关关闭返回 `enabled=false`；开启则生成 SVG + 无状态 token。
+    pub async fn issue_captcha(&self) -> AppResult<CaptchaResponse> {
+        if !self.captcha_enabled().await {
+            return Ok(CaptchaResponse {
+                enabled: false,
+                token: None,
+                svg: None,
+            });
+        }
+        let (code, svg) = crate::captcha::generate();
+        let token = self
+            .jwt
+            .sign_captcha(&code)
+            .map_err(|e| AppError::Internal(format!("sign captcha: {e}")))?;
+        Ok(CaptchaResponse {
+            enabled: true,
+            token: Some(token),
+            svg: Some(svg),
+        })
+    }
+
     pub async fn login(&self, req: LoginRequest) -> AppResult<LoginResponse> {
+        // 验证码闸门：开关开启时置于一切校验之前，挡住无验证码的撞库尝试。
+        if self.captcha_enabled().await {
+            let token = req.captcha_token.as_deref().unwrap_or("");
+            let input = req.captcha.as_deref().unwrap_or("");
+            if token.is_empty() || input.is_empty() {
+                return Err(AppError::Business("请输入验证码".into()));
+            }
+            match self.jwt.verify_captcha(token, input) {
+                Ok(true) => {}
+                Ok(false) => return Err(AppError::Business("验证码错误".into())),
+                Err(_) => return Err(AppError::Business("验证码已过期，请刷新".into())),
+            }
+        }
+
         let row: Option<LoginUserRow> = sqlx::query_as(&format!(
             "SELECT id, username, nickname, avatar_url, password_hash, status, is_admin,
                     token_version, pwd_failed_cnt,

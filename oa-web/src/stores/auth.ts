@@ -62,8 +62,8 @@ export const useAuthStore = defineStore('auth', () => {
     return (user.value?.roles ?? []).includes(role)
   }
 
-  async function login(username: string, password: string) {
-    const data = await authApi.login(username, password)
+  async function login(username: string, password: string, captcha?: string, captchaToken?: string) {
+    const data = await authApi.login(username, password, captcha, captchaToken)
     setSession(data)
   }
 
