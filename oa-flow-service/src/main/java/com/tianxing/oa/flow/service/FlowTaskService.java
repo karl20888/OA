@@ -35,6 +35,7 @@ public class FlowTaskService {
     private final FieldPermResolver fieldPerm;
     private final CcResolver ccResolver;
     private final ProcessDefinitionCache pdCache;
+    private final TaskNotifier taskNotifier;
 
     public FlowTaskService(TaskService taskService,
                            RuntimeService runtimeService,
@@ -43,7 +44,8 @@ public class FlowTaskService {
                            FlowEventPublisher events,
                            FieldPermResolver fieldPerm,
                            CcResolver ccResolver,
-                           ProcessDefinitionCache pdCache) {
+                           ProcessDefinitionCache pdCache,
+                           TaskNotifier taskNotifier) {
         this.taskService       = taskService;
         this.runtimeService    = runtimeService;
         this.historyService    = historyService;
@@ -52,6 +54,7 @@ public class FlowTaskService {
         this.fieldPerm         = fieldPerm;
         this.ccResolver        = ccResolver;
         this.pdCache           = pdCache;
+        this.taskNotifier      = taskNotifier;
     }
 
     /** 我的待办（assignee = me OR candidateUser = me）。 */
@@ -218,6 +221,9 @@ public class FlowTaskService {
             finPayload.put("lastOutcome",       outcome);
             finPayload.put("vars",              finVars);
             events.publish("reject".equalsIgnoreCase(outcome) ? "flow.rejected" : "flow.approved", finPayload);
+        } else {
+            // 流程未结束：通知下一节点审批人「有一笔待审批」（item3 通知闭环）
+            taskNotifier.publishPending(task.getProcessInstanceId());
         }
     }
 

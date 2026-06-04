@@ -31,19 +31,22 @@ public class FlowInstanceService {
     private final TaskService       taskService;
     private final FlowEventPublisher events;
     private final ProcessDefinitionCache pdCache;
+    private final TaskNotifier taskNotifier;
 
     public FlowInstanceService(RuntimeService runtimeService,
                                HistoryService historyService,
                                RepositoryService repositoryService,
                                TaskService taskService,
                                FlowEventPublisher events,
-                               ProcessDefinitionCache pdCache) {
+                               ProcessDefinitionCache pdCache,
+                               TaskNotifier taskNotifier) {
         this.runtimeService    = runtimeService;
         this.historyService    = historyService;
         this.repositoryService = repositoryService;
         this.taskService       = taskService;
         this.events            = events;
         this.pdCache           = pdCache;
+        this.taskNotifier      = taskNotifier;
     }
 
     /** 启动实例。 */
@@ -68,6 +71,8 @@ public class FlowInstanceService {
         payload.put("businessKey", pi.getBusinessKey());
         payload.put("applicantId", req.getApplicantId());
         events.publish("flow.started", payload);
+        // 通知第一个审批人「有一笔待审批」（item3 通知闭环）：发 flow.task.created
+        taskNotifier.publishPending(pi.getId());
 
         return getDetail(pi.getId());
     }

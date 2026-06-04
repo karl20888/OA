@@ -155,6 +155,80 @@ async fn dispatch_business<'e>(
     instance_id: Option<&str>,
     payload: &Value,
 ) -> sqlx::Result<()> {
+    // 申请人「已提交」通知（item3 通知闭环）：flow.started 携带 applicantId/processKey。
+    if routing_key == "flow.started" {
+        let pk = payload
+            .get("processKey")
+            .and_then(|x| x.as_str())
+            .unwrap_or("");
+        let inst = payload.get("instanceId").and_then(|x| x.as_str());
+        let applicant = payload.get("applicantId").and_then(|x| x.as_i64());
+        if let (Some(uid), Some(iid)) = (applicant, inst) {
+            let title = format!("您的{}申请已提交", pk_label(pk));
+            let dedup = format!("started:{iid}:{uid}");
+            sqlx::query(&format!(
+                "{ii} sys_notification (user_id, type, title, content, link, is_read, dedup_key)
+                 VALUES (?, 'flow', ?, NULL, '/flow/started', 0, ?)",
+                ii = oa_infra::dialect::INSERT_OR_IGNORE_INTO
+            ))
+            .bind(uid)
+            .bind(&title)
+            .bind(&dedup)
+            .execute(&mut **tx)
+            .await?;
+        }
+        return Ok(());
+    }
+    // 待审批通知（item3 通知闭环）：flow.task.created 携带下一审批人 assignee（数字 user_id 字符串）
+    // 及候选人 candidateUsers。dedup_key=task:{taskId}:{uid} 保证「至少一次」投递不重复。
+    if routing_key == "flow.task.created" {
+        let pk = payload
+            .get("processKey")
+            .and_then(|x| x.as_str())
+            .unwrap_or("");
+        let task_id = payload.get("taskId").and_then(|x| x.as_str()).unwrap_or("");
+        let biz = payload.get("businessKey").and_then(|x| x.as_str());
+        let applicant = payload.get("applicantId").and_then(|x| x.as_i64());
+        // 收件人：assignee（单值）+ candidateUsers（会签/候选组），去重限量。
+        let mut recipients: Vec<i64> = Vec::new();
+        if let Some(a) = payload
+            .get("assignee")
+            .and_then(|x| x.as_str())
+            .and_then(|s| s.parse::<i64>().ok())
+        {
+            recipients.push(a);
+        }
+        if let Some(arr) = payload.get("candidateUsers").and_then(|x| x.as_array()) {
+            for c in arr {
+                if let Some(id) = c.as_str().and_then(|s| s.parse::<i64>().ok()) {
+                    recipients.push(id);
+                }
+            }
+        }
+        recipients.sort_unstable();
+        recipients.dedup();
+        recipients.truncate(50);
+        let title = format!("有一笔{}待您审批", pk_label(pk));
+        let content = biz.map(|b| format!("业务单号：{b}"));
+        for uid in recipients {
+            if Some(uid) == applicant {
+                continue; // 跳过申请人自审（candidate.user(applicantId) 类配置）
+            }
+            let dedup = format!("task:{task_id}:{uid}");
+            sqlx::query(&format!(
+                "{ii} sys_notification (user_id, type, title, content, link, is_read, dedup_key)
+                 VALUES (?, 'flow', ?, ?, '/flow/todo', 0, ?)",
+                ii = oa_infra::dialect::INSERT_OR_IGNORE_INTO
+            ))
+            .bind(uid)
+            .bind(&title)
+            .bind(content.as_deref())
+            .bind(&dedup)
+            .execute(&mut **tx)
+            .await?;
+        }
+        return Ok(());
+    }
     // 节点办结抄送(方案A)：flow.task.completed 携带该节点 oa:cc 解析出的被抄送人列表，
     // 逐条写 flow_cc（去重沿用 spec#1 写法）。与 flow.approved 业务回写互斥（不同 routing_key）。
     if routing_key == "flow.task.completed" {
@@ -208,6 +282,19 @@ async fn dispatch_business<'e>(
                     .bind(title)
                     .bind(cc)
                     .bind(from_uid)
+                    .execute(&mut **tx)
+                    .await?;
+                    // 抄送也写一条站内信，让铃铛（查 sys_notification）即时亮起（item3 闭环）。
+                    let cc_title = format!("{}抄送给您", title.unwrap_or("流程"));
+                    let cc_dedup = format!("cc:{iid}:{cc}");
+                    sqlx::query(&format!(
+                        "{ii} sys_notification (user_id, type, title, content, link, is_read, dedup_key)
+                         VALUES (?, 'flow', ?, NULL, '/flow/cc', 0, ?)",
+                        ii = oa_infra::dialect::INSERT_OR_IGNORE_INTO
+                    ))
+                    .bind(cc)
+                    .bind(&cc_title)
+                    .bind(&cc_dedup)
                     .execute(&mut **tx)
                     .await?;
                 }
@@ -353,14 +440,16 @@ async fn dispatch_business<'e>(
         };
         let title = format!("您的{}申请已{}", pk_label(pk), verb);
         let content = business_key.map(|b| format!("业务单号：{b}"));
+        let dedup = format!("approved:{iid}:{uid}");
         sqlx::query(&format!(
-            "{ii} sys_notification (user_id, type, title, content, link, is_read)
-             VALUES (?, 'flow', ?, ?, '/flow/my-records', 0)",
+            "{ii} sys_notification (user_id, type, title, content, link, is_read, dedup_key)
+             VALUES (?, 'flow', ?, ?, '/flow/my-records', 0, ?)",
             ii = oa_infra::dialect::INSERT_OR_IGNORE_INTO
         ))
         .bind(uid)
         .bind(&title)
         .bind(content.as_deref())
+        .bind(&dedup)
         .execute(&mut **tx)
         .await?;
     }
