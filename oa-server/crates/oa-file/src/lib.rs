@@ -110,6 +110,9 @@ pub fn attachment_router(pool: DbPool, store: Arc<dyn FileStore>, max_size_mb: u
         .route("/", post(upload).get(list))
         .route("/:id", get(download).delete(delete_attachment))
         .route("/:id/download", get(download))
+        // 公开只读：品牌图片（Logo/登录背景）内联返回，供公开登录页 <img> 直接取（无 token）。
+        // 与 /:id 不冲突：matchit 静态段 "branding" 优先于参数段 :id。
+        .route("/branding/:id", get(view_branding))
         // 单挂大 body 上限（默认 axum DefaultBodyLimit=2MB 会拦截稍大文件）
         .layer(DefaultBodyLimit::max(max_bytes))
         .with_state(FileState {
@@ -304,6 +307,31 @@ async fn download(
         .header(header::CONTENT_DISPOSITION, cd)
         .body(Body::from(bytes))
         .map_err(|e| AppError::Internal(format!("构造下载响应失败: {e}")))
+}
+
+/// 公开只读：仅服务 `biz_type='branding'` 且为图片的附件，**内联**返回（不强制下载、无需登录），
+/// 供登录页 / 侧边栏 `<img>` 与 CSS 背景直接取。三重安全闸：
+/// ① 限定 `biz_type='branding'`（非品牌附件一律 NotFound，杜绝越权读公文/用印件）；
+/// ② 仅放行 `mime` 为 `image/*`；③ 不回 Content-Disposition（仅图片字节 + 缓存）。
+async fn view_branding(State(st): State<FileState>, Path(id): Path<i64>) -> AppResult<Response> {
+    let row = sqlx::query_as::<_, AttachmentRow>(&format!(
+        "SELECT {ATTACH_COLS} FROM sys_attachment WHERE id = ? AND biz_type = 'branding'"
+    ))
+    .bind(id)
+    .fetch_optional(&st.pool)
+    .await?
+    .ok_or_else(|| AppError::NotFound("品牌图片不存在".into()))?;
+
+    let mime = row.mime.clone().unwrap_or_default();
+    if !mime.starts_with("image/") {
+        return Err(AppError::NotFound("品牌图片不存在".into()));
+    }
+    let bytes = st.store.get(&row.storage_key).await?;
+    Response::builder()
+        .header(header::CONTENT_TYPE, mime)
+        .header(header::CACHE_CONTROL, "public, max-age=86400")
+        .body(Body::from(bytes))
+        .map_err(|e| AppError::Internal(format!("构造图片响应失败: {e}")))
 }
 
 async fn delete_attachment(
