@@ -456,9 +456,10 @@ impl OrgService {
         &self,
         id: i64,
         new_parent_id: Option<i64>,
+        before_id: Option<i64>,
         operator_id: i64,
     ) -> AppResult<()> {
-        repo::move_dept(&self.pool, id, new_parent_id, operator_id).await
+        repo::move_dept(&self.pool, id, new_parent_id, before_id, operator_id).await
     }
 
     // ───── Permission（W3b）─────

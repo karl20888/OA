@@ -336,7 +336,8 @@ async fn move_dept(
     Json(req): Json<DeptMoveReq>,
 ) -> AppResult<ApiResponse<serde_json::Value>> {
     crate::repo::ensure_perm(svc.pool(), u.user_id, "org.dept.move").await?;
-    svc.move_dept(id, req.new_parent_id, u.user_id).await?;
+    svc.move_dept(id, req.new_parent_id, req.before_id, u.user_id)
+        .await?;
     Ok(ApiResponse::ok(serde_json::json!({ "ok": true })))
 }
 

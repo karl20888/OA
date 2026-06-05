@@ -796,6 +796,7 @@ pub async fn move_dept(
     pool: &DbPool,
     id: i64,
     new_parent_id: Option<i64>,
+    before_id: Option<i64>,
     operator_id: i64,
 ) -> AppResult<()> {
     // 自环检测：new_parent 不能是 id 自己或其子孙
@@ -871,6 +872,46 @@ pub async fn move_dept(
     .bind(&like)
     .execute(&mut *tx)
     .await?;
+
+    // ② 同级重排：把本节点按 before_id 插到新父层，整层 sort_no 重写为 0,1,2…
+    //    根层需按 company_id 隔离（不同公司的根部门各自成层）。
+    let company_id: i64 = sqlx::query_scalar("SELECT company_id FROM org_dept WHERE id = ?")
+        .bind(id)
+        .fetch_one(&mut *tx)
+        .await?;
+
+    let sibling_ids: Vec<i64> = if let Some(pid) = new_parent_id {
+        sqlx::query_scalar(
+            "SELECT id FROM org_dept
+             WHERE company_id = ? AND parent_id = ? AND deleted_at IS NULL
+             ORDER BY sort_no, id",
+        )
+        .bind(company_id)
+        .bind(pid)
+        .fetch_all(&mut *tx)
+        .await?
+    } else {
+        sqlx::query_scalar(
+            "SELECT id FROM org_dept
+             WHERE company_id = ? AND parent_id IS NULL AND deleted_at IS NULL
+             ORDER BY sort_no, id",
+        )
+        .bind(company_id)
+        .fetch_all(&mut *tx)
+        .await?
+    };
+
+    let ordered = reorder_siblings(&sibling_ids, id, before_id);
+    for (idx, sid) in ordered.iter().enumerate() {
+        sqlx::query(&format!(
+            "UPDATE org_dept SET sort_no = ?, updated_at = {now} WHERE id = ?",
+            now = oa_infra::dialect::NOW
+        ))
+        .bind(idx as i64)
+        .bind(sid)
+        .execute(&mut *tx)
+        .await?;
+    }
 
     tx.commit().await?;
     Ok(())
