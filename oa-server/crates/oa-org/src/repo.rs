@@ -404,14 +404,16 @@ pub async fn update_position(pool: &DbPool, id: i64, u: UpdatePosition<'_>) -> A
     Ok(())
 }
 
-/// 岗位移动（item11）：仅改 parent_id（岗位无物化 path 列，故不级联）。
+/// 岗位移动（item11）：改 parent_id（岗位无物化 path 列，故不级联）+ 同级重排 sort_no。
 /// 调用前由 service 做自环/子孙检测（不能挂到自身或自己的子孙下）。
 pub async fn move_position(
     pool: &DbPool,
     id: i64,
     new_parent_id: Option<i64>,
+    before_id: Option<i64>,
     operator_id: i64,
 ) -> AppResult<()> {
+    let mut tx = pool.begin().await?;
     let n = sqlx::query(&format!(
         "UPDATE org_position SET
             parent_id  = ?,
@@ -423,12 +425,46 @@ pub async fn move_position(
     .bind(new_parent_id)
     .bind(operator_id)
     .bind(id)
-    .execute(pool)
+    .execute(&mut *tx)
     .await?
     .rows_affected();
     if n == 0 {
         return Err(AppError::NotFound(format!("岗位 {id} 不存在")));
     }
+
+    // 同级重排：把本岗位按 before_id 插到新父层，整层 sort_no 重写为 0,1,2…
+    // 岗位无 company 维度，按 parent 分层（根层 parent_id IS NULL）。
+    let sibling_ids: Vec<i64> = if let Some(pid) = new_parent_id {
+        sqlx::query_scalar(
+            "SELECT id FROM org_position
+             WHERE parent_id = ? AND deleted_at IS NULL
+             ORDER BY sort_no, id",
+        )
+        .bind(pid)
+        .fetch_all(&mut *tx)
+        .await?
+    } else {
+        sqlx::query_scalar(
+            "SELECT id FROM org_position
+             WHERE parent_id IS NULL AND deleted_at IS NULL
+             ORDER BY sort_no, id",
+        )
+        .fetch_all(&mut *tx)
+        .await?
+    };
+    let ordered = reorder_siblings(&sibling_ids, id, before_id);
+    for (idx, sid) in ordered.iter().enumerate() {
+        sqlx::query(&format!(
+            "UPDATE org_position SET sort_no = ?, updated_at = {now} WHERE id = ?",
+            now = oa_infra::dialect::NOW
+        ))
+        .bind(idx as i64)
+        .bind(sid)
+        .execute(&mut *tx)
+        .await?;
+    }
+
+    tx.commit().await?;
     Ok(())
 }
 

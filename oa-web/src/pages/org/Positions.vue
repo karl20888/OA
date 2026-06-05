@@ -1,6 +1,7 @@
 <script setup lang="ts">
-import { ref, onMounted } from 'vue'
+import { ref, reactive, onMounted } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
+import { Rank } from '@element-plus/icons-vue'
 import {
   orgApi,
   type PositionDTO,
@@ -9,7 +10,7 @@ import {
 } from '@/api/org'
 import UserSelect from '@/components/common/UserSelect.vue'
 
-// 岗位管理（item4）：树形岗位 + 拖拽调整父子 + 一岗多人 + 岗位绑权（异动权限即时刷新）。
+// 岗位管理（item4）：树形岗位 + 拖拽调整父子/同级排序 + 一岗多人 + 岗位绑权（异动权限即时刷新）。
 const positions = ref<PositionDTO[]>([])
 const perms = ref<PermissionDTO[]>([])
 const loading = ref(false)
@@ -110,12 +111,30 @@ async function savePerms() {
   permDlg.value = false
 }
 
-// ── 拖拽调整父子关系 ──
-function allowDrop(draggingNode: any, dropNode: any, type: 'prev' | 'inner' | 'next') {
-  // 只允许"inner"（挂到节点下做子岗位）。
-  if (type !== 'inner') return false
+// ── 拖拽状态 + 落点反馈气泡 ──
+const dragging = ref(false)
+const hint = reactive({ show: false, legal: true, text: '', x: 0, y: 0 })
+function onHintMove(e: MouseEvent) {
+  hint.x = e.clientX
+  hint.y = e.clientY
+}
+function onDragStart() {
+  dragging.value = true
+  hint.show = true
+  hint.legal = true
+  hint.text = ''
+  // 拖拽期间 mousemove 不一定触发，用 dragover 拿实时鼠标坐标
+  window.addEventListener('dragover', onHintMove)
+}
+function onDragEnd() {
+  dragging.value = false
+  hint.show = false
+  window.removeEventListener('dragover', onHintMove)
+}
+
+// ── 拖拽合法性：禁止拖到自己 / 自己的子孙下 ──
+function allowDrop(draggingNode: any, dropNode: any, _type: 'prev' | 'inner' | 'next') {
   if (draggingNode.data.id === dropNode.data.id) return false
-  // 不允许把岗位挂到自己的子孙下。
   const isDescendant = (root: PositionDTO, targetId: string): boolean => {
     if (!root.children?.length) return false
     return root.children.some((c) => c.id === targetId || isDescendant(c, targetId))
@@ -124,16 +143,55 @@ function allowDrop(draggingNode: any, dropNode: any, type: 'prev' | 'inner' | 'n
   return true
 }
 
-async function onDrop(draggingNode: any, dropNode: any) {
+// ── 落点探针：合法性 + 实时气泡文案；同级缝去重（非首个 prev 禁用，与上一行 after 等价）──
+function dropProbe(draggingNode: any, dropNode: any, type: 'prev' | 'inner' | 'next') {
+  if (!allowDrop(draggingNode, dropNode, type)) {
+    hint.legal = false
+    hint.text = '不能移到这里（不可挂到自己或自己的子岗位下）'
+    return false
+  }
+  const movedId = String(draggingNode.data.id)
+  const sibs = ((dropNode.parent?.childNodes ?? []) as any[]).filter(
+    (n) => String(n.data.id) !== movedId,
+  )
+  const idx = sibs.findIndex((n) => String(n.data.id) === String(dropNode.data.id))
+  // 同级缝去重：相邻两行只用"上一行之后"作唯一落点（绿线只画一条），禁掉"下一行之前"；
+  // 仅每层第一个节点保留 prev，用于插到最前面。
+  if (type === 'prev' && idx > 0) {
+    hint.legal = true
+    hint.text = '↑ 放到上一行下方的缝隙即可（同一位置）'
+    return false
+  }
+  hint.legal = true
+  if (type === 'inner') {
+    hint.text = `将成为「${dropNode.data.posName}」的子岗位`
+  } else {
+    const upper = type === 'prev' ? sibs[idx - 1]?.data.posName : dropNode.data.posName
+    const lower = type === 'prev' ? dropNode.data.posName : sibs[idx + 1]?.data.posName
+    if (upper && lower) hint.text = `插到「${upper}」与「${lower}」之间（同级）`
+    else if (lower) hint.text = `插到最前面，排在「${lower}」之前（同级）`
+    else hint.text = `插到最后面，排在「${upper}」之后（同级）`
+  }
+  return true
+}
+
+// ── 落点提交：drop 后 element 已把 moved 放到视觉新位置；
+//    读取它"现在的下一个兄弟"作为 beforeId、"现在的父"作为 newParentId（所见即所得）。──
+async function onDrop(draggingNode: any) {
   const movedId = draggingNode.data.id as string
-  const newParent = dropNode.data as PositionDTO
+  const parentNode = draggingNode.parent
+  const newParentId: number | null =
+    parentNode && parentNode.level >= 1 ? Number(parentNode.data.id) : null
+  const sibs = (parentNode?.childNodes ?? []) as any[]
+  const idx = sibs.findIndex((n) => String(n.data.id) === String(movedId))
+  const beforeId: number | null =
+    idx >= 0 && idx < sibs.length - 1 ? Number(sibs[idx + 1].data.id) : null
   try {
-    await orgApi.movePosition(movedId, Number(newParent.id))
-    ElMessage.success(`已把「${draggingNode.data.posName}」挪到「${newParent.posName}」下`)
+    await orgApi.movePosition(movedId, { newParentId, beforeId })
+    ElMessage.success(`已更新「${draggingNode.data.posName}」的位置`)
     load()
   } catch {
-    // 失败时重新加载恢复原结构。
-    load()
+    load() // 失败复原
   }
 }
 
@@ -156,7 +214,9 @@ onMounted(load)
       class="oa-card"
     >
       <div class="tip">
-        💡 <strong>提示</strong>：直接拖拽岗位节点可调整上下级关系
+        💡 <strong>提示</strong>：从左侧 <el-icon :size="12">
+          <Rank />
+        </el-icon> 手柄拖动岗位——拖到<strong>行正中</strong>成为其子岗位，拖到<strong>行间缝隙</strong>调整同级顺序；拖动时会实时提示落点。
       </div>
       <el-tree
         :data="positions"
@@ -166,11 +226,23 @@ onMounted(load)
         :indent="22"
         class="pos-tree"
         draggable
-        :allow-drop="allowDrop"
+        :allow-drop="dropProbe"
         @node-drop="onDrop"
+        @node-drag-start="onDragStart"
+        @node-drag-end="onDragEnd"
       >
         <template #default="{ data }">
-          <div class="tree-row">
+          <div
+            class="tree-row"
+            :class="{ 'is-dragging': dragging }"
+          >
+            <el-icon
+              class="drag-handle"
+              :size="14"
+              title="拖动可调整隶属 / 顺序"
+            >
+              <Rank />
+            </el-icon>
             <div class="tr-info">
               <span class="tr-name">{{ data.posName }}</span>
               <span
@@ -178,7 +250,11 @@ onMounted(load)
                 class="tr-duty"
               >{{ data.duty }}</span>
             </div>
-            <div class="tr-actions">
+            <div
+              class="tr-actions"
+              draggable="false"
+              @mousedown.stop
+            >
               <el-button
                 size="small"
                 link
@@ -228,6 +304,17 @@ onMounted(load)
         description="暂无岗位"
       />
     </div>
+
+    <teleport to="body">
+      <div
+        v-if="hint.show"
+        class="drop-hint"
+        :class="{ illegal: !hint.legal }"
+        :style="{ left: hint.x + 14 + 'px', top: hint.y + 14 + 'px' }"
+      >
+        {{ hint.text }}
+      </div>
+    </teleport>
 
     <!-- 新增/编辑 -->
     <el-dialog
@@ -361,6 +448,10 @@ onMounted(load)
   border-radius: 8px;
   font-size: 13px;
   color: #4b5563;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-wrap: wrap;
 }
 .tip strong {
   color: #1f2937;
@@ -374,12 +465,37 @@ onMounted(load)
 .pos-tree :deep(.el-tree-node__content):hover .tr-actions {
   opacity: 1;
 }
+/* 拖拽落点：成为子岗位 → 整行蓝色高亮 */
+.pos-tree :deep(.el-tree-node.is-drop-inner > .el-tree-node__content) {
+  background: #bfdbfe;
+  outline: 2px solid #2563eb;
+  outline-offset: -2px;
+  border-radius: 8px;
+}
+/* 同级插入 → 加粗绿色插入线 */
+.pos-tree :deep(.el-tree__drop-indicator) {
+  height: 4px;
+  background: #16a34a;
+  border-radius: 2px;
+}
 .tree-row {
   display: flex;
   justify-content: space-between;
   align-items: center;
   flex: 1;
   padding-right: 12px;
+}
+.drag-handle {
+  color: #9ca3af;
+  cursor: grab;
+  margin-right: 8px;
+}
+.drag-handle:active {
+  cursor: grabbing;
+}
+.tree-row.is-dragging .tr-actions {
+  opacity: 0 !important;
+  pointer-events: none;
 }
 .tr-info {
   display: flex;
@@ -416,5 +532,25 @@ onMounted(load)
   gap: 4px;
   max-height: 360px;
   overflow: auto;
+}
+</style>
+
+<style>
+/* 跟随鼠标的落点说明气泡（teleport 到 body，不受 scoped 约束；与部门树共用同名样式） */
+.drop-hint {
+  position: fixed;
+  z-index: 3000;
+  pointer-events: none;
+  background: #1e293b;
+  color: #fff;
+  font-size: 13px;
+  line-height: 1.4;
+  padding: 6px 10px;
+  border-radius: 6px;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.25);
+  max-width: 280px;
+}
+.drop-hint.illegal {
+  background: #dc2626;
 }
 </style>

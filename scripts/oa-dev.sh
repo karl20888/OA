@@ -527,6 +527,28 @@ smoke() {
   POS_CNT=$(echo "$POS" | python3 -c 'import sys,json;print(len(json.load(sys.stdin)["data"]))' 2>/dev/null)
   if [[ "$POS_CNT" -ge 16 ]]; then _pass "岗位列表返回 $POS_CNT 个（seed 含 16 个）"; else _fail "岗位数异常 ($POS_CNT)"; fi
 
+  # 岗位同级排序（beforeId，item11 增强）：取根层前两个岗位，把第2个移到第1个之前→应置顶，随后还原
+  PTREE=$(curl -fsS "${AUTH_H[@]}" "http://127.0.0.1:$RUST_PORT/api/v1/org/positions/tree")
+  read -r P_FIRST P_SECOND <<<"$(echo "$PTREE" | python3 -c '
+import sys,json
+d=json.load(sys.stdin)["data"]
+ids=[str(n["id"]) for n in d]
+print(ids[0], ids[1]) if len(ids)>=2 else print("","")
+')"
+  if [[ -n "$P_FIRST" && -n "$P_SECOND" ]]; then
+    curl -fsS -X POST "${AUTH_H[@]}" -H 'Content-Type: application/json' \
+      -d "{\"newParentId\":null,\"beforeId\":$P_FIRST}" \
+      "http://127.0.0.1:$RUST_PORT/api/v1/org/positions/$P_SECOND/move" > /dev/null
+    NEWTOP=$(curl -fsS "${AUTH_H[@]}" "http://127.0.0.1:$RUST_PORT/api/v1/org/positions/tree" | python3 -c 'import sys,json;d=json.load(sys.stdin)["data"];print(d[0]["id"] if d else "")')
+    _eq "$NEWTOP" "$P_SECOND" "岗位同级排序：beforeId 让第2个岗位置顶（根层）"
+    # 还原原序：把第1个移回到第2个之前
+    curl -fsS -X POST "${AUTH_H[@]}" -H 'Content-Type: application/json' \
+      -d "{\"newParentId\":null,\"beforeId\":$P_SECOND}" \
+      "http://127.0.0.1:$RUST_PORT/api/v1/org/positions/$P_FIRST/move" > /dev/null
+  else
+    _pass "岗位同级排序：根层岗位不足 2 个，跳过重排断言"
+  fi
+
   # /internal/* 现需服务间令牌（①-4）：带 X-Internal-Token（== flow.service_token dev 值）
   RES=$(curl -fsS -X POST -H 'Content-Type: application/json' \
     -H "X-Internal-Token: $SERVICE_TOKEN" \
@@ -1405,7 +1427,7 @@ except Exception: print('no')
   _contains "$(cat $ROOT/docs/管理员手册.md)" "fieldPerm"        "管理员手册含 fieldPerm"
   _contains "$(cat $ROOT/docs/FAQ.md)" "字段 \[days\]"             "FAQ 含字段权限问答"
   _contains "$(cat $ROOT/docs/验收报告.md)" "v1.0.0"             "验收报告标 v1.0.0"
-  _contains "$(cat $ROOT/README.md)" "380/0"                    "README 已更新到 380/0"
+  _contains "$(cat $ROOT/README.md)" "381/0"                    "README 已更新到 381/0"
 
   # ─── 10. 操作审计自动留痕 ───
   echo ""

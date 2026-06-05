@@ -204,7 +204,8 @@ async fn move_position(
     Json(req): Json<PositionMoveReq>,
 ) -> AppResult<ApiResponse<serde_json::Value>> {
     crate::repo::ensure_perm(svc.pool(), u.user_id, "org.position.write").await?;
-    svc.move_position(id, req.new_parent_id, u.user_id).await?;
+    svc.move_position(id, req.new_parent_id, req.before_id, u.user_id)
+        .await?;
     Ok(ApiResponse::ok(serde_json::json!({ "ok": true })))
 }
 

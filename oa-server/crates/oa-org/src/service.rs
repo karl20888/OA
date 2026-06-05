@@ -257,6 +257,7 @@ impl OrgService {
         &self,
         id: i64,
         new_parent_id: Option<i64>,
+        before_id: Option<i64>,
         operator_id: i64,
     ) -> AppResult<()> {
         if let Some(pid) = new_parent_id {
@@ -279,7 +280,7 @@ impl OrgService {
                 cur = repo::position_parent_id(&self.pool, c).await?;
             }
         }
-        repo::move_position(&self.pool, id, new_parent_id, operator_id).await
+        repo::move_position(&self.pool, id, new_parent_id, before_id, operator_id).await
     }
 
     // ───── 岗位-用户 / 岗位-权限 ─────

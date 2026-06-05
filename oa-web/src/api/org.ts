@@ -188,7 +188,7 @@ export const orgApi = {
   positionPerms(id: string)                          { return http.get<any, string[]>(`/org/positions/${id}/perms`) },
   bindPositionPerms(id: string, permCodes: string[]) { return http.put<any, { ok: boolean }>(`/org/positions/${id}/perms`, { permCodes }) },
   positionTree()                                     { return http.get<any, PositionDTO[]>('/org/positions/tree') },
-  movePosition(id: string, newParentId: number | null) { return http.post<any, { ok: boolean }>(`/org/positions/${id}/move`, { newParentId }) },
+  movePosition(id: string, payload: { newParentId: number | null; beforeId?: number | null }) { return http.post<any, { ok: boolean }>(`/org/positions/${id}/move`, payload) },
 
   // Role
   listRoles()                                        { return http.get<any, RoleDTO[]>('/org/roles') },

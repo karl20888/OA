@@ -331,6 +331,9 @@ pub struct RoleGrantReq {
 pub struct PositionMoveReq {
     /// 新父岗位 id；null 表示移到顶级。
     pub new_parent_id: Option<i64>,
+    /// 同级插入锚点：插到该兄弟之前；null = 追加到该层末尾。缺省与旧版兼容。
+    #[serde(default)]
+    pub before_id: Option<i64>,
 }
 
 // ───── Role 权限包复制 / 批量授权（item12）─────
