@@ -302,12 +302,9 @@ async function del(d: DeptDTO) {
   reload()
 }
 
-// ── W3b 拖拽 ──
-function allowDrop(draggingNode: any, dropNode: any, type: 'prev' | 'inner' | 'next') {
-  // 只允许"inner"（挂到节点下做子节点）。同公司内拖拽。
-  if (type !== 'inner') return false
+// ── 拖拽合法性：放行 inner/prev/next，禁止拖到自己或自己的子孙下 ──
+function allowDrop(draggingNode: any, dropNode: any, _type: 'prev' | 'inner' | 'next') {
   if (draggingNode.data.id === dropNode.data.id) return false
-  // 不允许把父节点挂到自己的子节点下
   const isDescendant = (root: DeptDTO, targetId: string): boolean => {
     if (!root.children?.length) return false
     return root.children.some(c => c.id === targetId || isDescendant(c, targetId))
@@ -316,16 +313,25 @@ function allowDrop(draggingNode: any, dropNode: any, type: 'prev' | 'inner' | 'n
   return true
 }
 
-async function onDrop(draggingNode: any, dropNode: any) {
+// ── 落点提交：drop 后 element 已把 moved 放到视觉新位置；
+//    读取它"现在的下一个兄弟"作为 beforeId、它"现在的父"作为 newParentId，
+//    保证后端重排结果 = 你看到的落点（所见即所得）。──
+async function onDrop(draggingNode: any) {
   const movedId = draggingNode.data.id as string
-  const newParent = dropNode.data as DeptDTO
+  const parentNode = draggingNode.parent
+  // el-tree 虚拟根 level=0；根层 → newParentId=null
+  const newParentId: number | null =
+    parentNode && parentNode.level >= 1 ? Number(parentNode.data.id) : null
+  const sibs = (parentNode?.childNodes ?? []) as any[]
+  const idx = sibs.findIndex(n => String(n.data.id) === String(movedId))
+  const beforeId: number | null =
+    idx >= 0 && idx < sibs.length - 1 ? Number(sibs[idx + 1].data.id) : null
   try {
-    await orgApi.moveDept(movedId, Number(newParent.id))
-    ElMessage.success(`已把「${draggingNode.data.deptName}」挪到「${newParent.deptName}」下`)
+    await orgApi.moveDept(movedId, { newParentId, beforeId })
+    ElMessage.success(`已更新「${draggingNode.data.deptName}」的位置`)
     reload()
   } catch (_) {
-    // 失败时重新加载恢复原顺序
-    reload()
+    reload() // 失败复原
   }
 }
 
