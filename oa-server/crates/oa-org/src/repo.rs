@@ -773,6 +773,23 @@ pub async fn users_of_role(
     Ok(rows)
 }
 
+/// 计算同级重排后的有序 id 列表（纯函数，便于单测）。
+///
+/// - `ordered`：该层按当前 `sort_no, id` 排好序的全部兄弟 id（含 `moved_id`）。
+/// - `moved_id`：被拖动的节点。
+/// - `before_id`：要插到哪个兄弟之前；`None` 或不在列表中 → 追加到末尾。
+///
+/// 返回新的有序 id 列表，调用方据下标写回 `sort_no`（0,1,2,…）。
+pub(crate) fn reorder_siblings(ordered: &[i64], moved_id: i64, before_id: Option<i64>) -> Vec<i64> {
+    let mut rest: Vec<i64> = ordered.iter().copied().filter(|&x| x != moved_id).collect();
+    let pos = match before_id {
+        Some(b) => rest.iter().position(|&x| x == b).unwrap_or(rest.len()),
+        None => rest.len(),
+    };
+    rest.insert(pos, moved_id);
+    rest
+}
+
 // ───── Dept move (path cascade) ─────
 
 pub async fn move_dept(
@@ -1169,6 +1186,7 @@ pub async fn list_transfer_logs(
 #[cfg(test)]
 mod tests {
     use super::build_in_placeholders;
+    use super::reorder_siblings;
 
     #[test]
     fn placeholders_zero_is_empty() {
@@ -1183,5 +1201,41 @@ mod tests {
     #[test]
     fn placeholders_three() {
         assert_eq!(build_in_placeholders(3), "?,?,?");
+    }
+
+    #[test]
+    fn reorder_move_to_end_when_before_none() {
+        // before_id=None → 追加到末尾
+        assert_eq!(reorder_siblings(&[1, 2, 3], 2, None), vec![1, 3, 2]);
+    }
+
+    #[test]
+    fn reorder_insert_before_target() {
+        // 把 1 插到 3 之前
+        assert_eq!(reorder_siblings(&[1, 2, 3], 1, Some(3)), vec![2, 1, 3]);
+    }
+
+    #[test]
+    fn reorder_insert_to_front() {
+        // 把 3 插到 1 之前 → 排头
+        assert_eq!(reorder_siblings(&[1, 2, 3], 3, Some(1)), vec![3, 1, 2]);
+    }
+
+    #[test]
+    fn reorder_before_id_not_found_goes_end() {
+        // before_id 不在列表 → 末尾
+        assert_eq!(reorder_siblings(&[1, 2, 3], 1, Some(99)), vec![2, 3, 1]);
+    }
+
+    #[test]
+    fn reorder_before_id_is_self_goes_end() {
+        // before_id 指向自己 → 自己被移除后找不到 → 末尾
+        assert_eq!(reorder_siblings(&[1, 2, 3], 2, Some(2)), vec![1, 3, 2]);
+    }
+
+    #[test]
+    fn reorder_moved_not_in_list_just_inserts() {
+        // moved 不在原列表（理论上不会发生，防御性）→ 按 before 插入
+        assert_eq!(reorder_siblings(&[1, 2], 9, Some(2)), vec![1, 9, 2]);
     }
 }
