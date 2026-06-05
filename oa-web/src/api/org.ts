@@ -202,8 +202,8 @@ export const orgApi = {
   },
 
   // ── W3b ──
-  moveDept(id: string, newParentId: number | null) {
-    return http.post<any, { ok: boolean }>(`/org/depts/${id}/move`, { newParentId })
+  moveDept(id: string, payload: { newParentId: number | null; beforeId?: number | null }) {
+    return http.post<any, { ok: boolean }>(`/org/depts/${id}/move`, payload)
   },
   listPermissions()                                  { return http.get<any, PermissionDTO[]>('/org/permissions') },
   permissionTree()                                   { return http.get<any, PermissionDTO[]>('/org/permissions/tree') },
