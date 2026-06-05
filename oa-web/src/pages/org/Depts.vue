@@ -368,16 +368,23 @@ function allowDrop(draggingNode: any, dropNode: any, _type: 'prev' | 'inner' | '
 //    同时据 type 写气泡文案，做到"所见即所得"（与最终 node-drop 用同一套判定）。──
 function dropProbe(draggingNode: any, dropNode: any, type: 'prev' | 'inner' | 'next') {
   const legal = allowDrop(draggingNode, dropNode, type)
-  const target = dropNode.data.deptName as string
   hint.legal = legal
   if (!legal) {
     hint.text = '不能移到这里（不可挂到自己或自己的子部门下）'
   } else if (type === 'inner') {
-    hint.text = `将成为「${target}」的子部门`
-  } else if (type === 'prev') {
-    hint.text = `插到「${target}」之前（与它同级）`
+    hint.text = `将成为「${dropNode.data.deptName}」的子部门`
   } else {
-    hint.text = `插到「${target}」之后（与它同级）`
+    // prev/next 是相邻两行之间的同一条缝：统一表述为"插到 A 与 B 之间"，
+    // 消除"上半=下行之前 / 下半=上行之后"造成的双缝隙重复感。
+    const movedId = String(draggingNode.data.id)
+    const sibs = ((dropNode.parent?.childNodes ?? []) as any[])
+      .filter(n => String(n.data.id) !== movedId)
+    const i = sibs.findIndex(n => String(n.data.id) === String(dropNode.data.id))
+    const upper = type === 'prev' ? sibs[i - 1]?.data.deptName : dropNode.data.deptName
+    const lower = type === 'prev' ? dropNode.data.deptName : sibs[i + 1]?.data.deptName
+    if (upper && lower) hint.text = `插到「${upper}」与「${lower}」之间（同级）`
+    else if (lower) hint.text = `插到最前面，排在「${lower}」之前（同级）`
+    else hint.text = `插到最后面，排在「${upper}」之后（同级）`
   }
   return legal
 }
