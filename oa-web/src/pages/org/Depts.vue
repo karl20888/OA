@@ -50,7 +50,9 @@
       class="oa-card"
     >
       <div class="tip">
-        💡 <strong>提示</strong>：直接拖拽部门节点可调整父子关系（W3b 新功能）
+        💡 <strong>提示</strong>：从左侧 <el-icon :size="12">
+          <Rank />
+        </el-icon> 手柄拖动部门——拖到<strong>行正中</strong>成为其子部门，拖到<strong>行间缝隙</strong>调整同级顺序；拖动时会实时提示落点。
       </div>
       <el-tree
         :data="tree"
@@ -60,11 +62,23 @@
         :indent="22"
         class="dept-tree"
         draggable
-        :allow-drop="allowDrop"
+        :allow-drop="dropProbe"
         @node-drop="onDrop"
+        @node-drag-start="onDragStart"
+        @node-drag-end="onDragEnd"
       >
         <template #default="{ data }">
-          <div class="tree-row">
+          <div
+            class="tree-row"
+            :class="{ 'is-dragging': dragging }"
+          >
+            <el-icon
+              class="drag-handle"
+              :size="14"
+              title="拖动可调整隶属 / 顺序"
+            >
+              <Rank />
+            </el-icon>
             <div class="tr-info">
               <el-icon :size="14">
                 <OfficeBuilding />
@@ -86,7 +100,11 @@
                 小组
               </el-tag>
             </div>
-            <div class="tr-actions">
+            <div
+              class="tr-actions"
+              draggable="false"
+              @mousedown.stop
+            >
               <el-button
                 size="small"
                 link
@@ -118,6 +136,17 @@
         description="该公司暂无部门"
       />
     </div>
+
+    <teleport to="body">
+      <div
+        v-if="hint.show"
+        class="drop-hint"
+        :class="{ illegal: !hint.legal }"
+        :style="{ left: hint.x + 14 + 'px', top: hint.y + 14 + 'px' }"
+      >
+        {{ hint.text }}
+      </div>
+    </teleport>
 
     <el-dialog
       v-model="formOpen"
@@ -186,7 +215,7 @@
 <script setup lang="ts">
 import { ref, reactive, computed, onActivated } from 'vue'
 import { ElMessage, ElMessageBox, type FormInstance, type FormRules } from 'element-plus'
-import { Plus, Refresh, OfficeBuilding } from '@element-plus/icons-vue'
+import { Plus, Refresh, OfficeBuilding, Rank } from '@element-plus/icons-vue'
 import { orgApi, type CompanyDTO, type DeptDTO } from '@/api/org'
 import UserSelect from '@/components/common/UserSelect.vue'
 
@@ -302,7 +331,29 @@ async function del(d: DeptDTO) {
   reload()
 }
 
-// ── 拖拽合法性：放行 inner/prev/next，禁止拖到自己或自己的子孙下 ──
+// ── 拖拽状态 + 落点反馈气泡 ──
+const dragging = ref(false)
+const hint = reactive({ show: false, legal: true, text: '', x: 0, y: 0 })
+
+function onHintMove(e: MouseEvent) {
+  hint.x = e.clientX
+  hint.y = e.clientY
+}
+function onDragStart() {
+  dragging.value = true
+  hint.show = true
+  hint.legal = true
+  hint.text = ''
+  // 拖拽期间 mousemove 不一定触发，用 dragover 拿实时鼠标坐标
+  window.addEventListener('dragover', onHintMove)
+}
+function onDragEnd() {
+  dragging.value = false
+  hint.show = false
+  window.removeEventListener('dragover', onHintMove)
+}
+
+// ── 拖拽合法性：禁止拖到自己或自己的子孙下 ──
 function allowDrop(draggingNode: any, dropNode: any, _type: 'prev' | 'inner' | 'next') {
   if (draggingNode.data.id === dropNode.data.id) return false
   const isDescendant = (root: DeptDTO, targetId: string): boolean => {
@@ -311,6 +362,24 @@ function allowDrop(draggingNode: any, dropNode: any, _type: 'prev' | 'inner' | '
   }
   if (isDescendant(draggingNode.data, dropNode.data.id)) return false
   return true
+}
+
+// ── 落点探针：el-tree 判定每个候选落点时调用本回调，返回值决定是否允许；
+//    同时据 type 写气泡文案，做到"所见即所得"（与最终 node-drop 用同一套判定）。──
+function dropProbe(draggingNode: any, dropNode: any, type: 'prev' | 'inner' | 'next') {
+  const legal = allowDrop(draggingNode, dropNode, type)
+  const target = dropNode.data.deptName as string
+  hint.legal = legal
+  if (!legal) {
+    hint.text = '不能移到这里（不可挂到自己或自己的子部门下）'
+  } else if (type === 'inner') {
+    hint.text = `将成为「${target}」的子部门`
+  } else if (type === 'prev') {
+    hint.text = `插到「${target}」之前（与它同级）`
+  } else {
+    hint.text = `插到「${target}」之后（与它同级）`
+  }
+  return legal
 }
 
 // ── 落点提交：drop 后 element 已把 moved 放到视觉新位置；
@@ -359,6 +428,10 @@ onActivated(async () => {
   border-radius: $radius-md;
   font-size: $fs-sm;
   color: $text-secondary;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-wrap: wrap;
   strong { color: $text-primary; }
 }
 .dept-tree {
@@ -370,10 +443,33 @@ onActivated(async () => {
       .tr-actions { opacity: 1; }
     }
   }
+  // 拖拽落点：成为子部门 → 整行蓝色高亮
+  :deep(.el-tree-node.is-drop-inner > .el-tree-node__content) {
+    background: #bfdbfe;
+    outline: 2px solid #2563eb;
+    outline-offset: -2px;
+    border-radius: $radius-md;
+  }
+  // 同级插入 → 加粗绿色插入线（覆盖 element 默认细线）
+  :deep(.el-tree__drop-indicator) {
+    height: 4px;
+    background: #16a34a;
+    border-radius: 2px;
+  }
 }
 .tree-row {
   display: flex; justify-content: space-between; align-items: center;
   flex: 1; padding-right: $sp-3;
+}
+.drag-handle {
+  color: $text-tertiary;
+  cursor: grab;
+  margin-right: $sp-2;
+  &:active { cursor: grabbing; }
+}
+.tree-row.is-dragging .tr-actions {
+  opacity: 0 !important;
+  pointer-events: none;
 }
 .tr-info {
   display: flex; align-items: center; gap: $sp-2; flex: 1;
@@ -383,5 +479,25 @@ onActivated(async () => {
   display: flex; gap: $sp-1;
   opacity: 0;
   transition: opacity $dur-fast $ease;
+}
+</style>
+
+<style lang="scss">
+// 跟随鼠标的落点说明气泡（teleport 到 body，不受 scoped 约束）
+.drop-hint {
+  position: fixed;
+  z-index: 3000;
+  pointer-events: none;
+  background: #1e293b;
+  color: #fff;
+  font-size: 13px;
+  line-height: 1.4;
+  padding: 6px 10px;
+  border-radius: 6px;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.25);
+  max-width: 280px;
+}
+.drop-hint.illegal {
+  background: #dc2626;
 }
 </style>
