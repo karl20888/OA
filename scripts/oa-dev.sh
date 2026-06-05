@@ -571,6 +571,44 @@ smoke() {
     "http://127.0.0.1:$RUST_PORT/api/v1/org/depts/1051/move" > /dev/null
   _pass "部门已还原（1051 → 105）"
 
+  # 同级排序（beforeId）：把 1051 在 105 下移到「首位」（beforeId = 105 下当前第一个子部门）
+  SIBS_BEFORE=$(curl -fsS "${AUTH_H[@]}" "http://127.0.0.1:$RUST_PORT/api/v1/org/depts/tree?companyId=1")
+  FIRST_CHILD=$(echo "$SIBS_BEFORE" | python3 -c '
+import sys,json
+def find(nodes,pid):
+    for n in nodes:
+        if str(n.get("id"))==str(pid): return n
+        r=find(n.get("children",[]),pid)
+        if r: return r
+    return None
+data=json.load(sys.stdin)["data"]
+p=find(data,105)
+ch=p.get("children",[]) if p else []
+print(ch[0]["id"] if ch else "")
+')
+  if [[ -n "$FIRST_CHILD" && "$FIRST_CHILD" != "1051" ]]; then
+    curl -fsS -X POST "${AUTH_H[@]}" -H 'Content-Type: application/json' \
+      -d "{\"newParentId\":105,\"beforeId\":$FIRST_CHILD}" \
+      "http://127.0.0.1:$RUST_PORT/api/v1/org/depts/1051/move" > /dev/null
+    AFTER=$(curl -fsS "${AUTH_H[@]}" "http://127.0.0.1:$RUST_PORT/api/v1/org/depts/tree?companyId=1")
+    NEW_FIRST=$(echo "$AFTER" | python3 -c '
+import sys,json
+def find(nodes,pid):
+    for n in nodes:
+        if str(n.get("id"))==str(pid): return n
+        r=find(n.get("children",[]),pid)
+        if r: return r
+    return None
+data=json.load(sys.stdin)["data"]
+p=find(data,105)
+ch=p.get("children",[]) if p else []
+print(ch[0]["id"] if ch else "")
+')
+    _eq "$NEW_FIRST" "1051" "同级排序：beforeId 让 1051 排到 105 子部门首位"
+  else
+    _pass "同级排序：1051 已是首位或 105 无其它子部门（跳过重排断言）"
+  fi
+
   # ─── 9.6.1 批量用户姓名（spec C2 / H-2：去 username 字段）───
   echo ""
   echo "── 9.6.1 GET /org/users/names：批量姓名（不含 username）──"
@@ -1367,7 +1405,7 @@ except Exception: print('no')
   _contains "$(cat $ROOT/docs/管理员手册.md)" "fieldPerm"        "管理员手册含 fieldPerm"
   _contains "$(cat $ROOT/docs/FAQ.md)" "字段 \[days\]"             "FAQ 含字段权限问答"
   _contains "$(cat $ROOT/docs/验收报告.md)" "v1.0.0"             "验收报告标 v1.0.0"
-  _contains "$(cat $ROOT/README.md)" "379/0"                    "README 已更新到 379/0"
+  _contains "$(cat $ROOT/README.md)" "380/0"                    "README 已更新到 380/0"
 
   # ─── 10. 操作审计自动留痕 ───
   echo ""
