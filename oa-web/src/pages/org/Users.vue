@@ -375,21 +375,7 @@
           <OrgTreeSelect v-model="form.deptId" />
         </el-form-item>
         <el-form-item label="岗位">
-          <el-select
-            v-model="form.positionIds"
-            multiple
-            filterable
-            collapse-tags
-            placeholder="可多岗（可选）"
-            style="width: 100%"
-          >
-            <el-option
-              v-for="p in positionOpts"
-              :key="p.id"
-              :label="p.posName"
-              :value="Number(p.id)"
-            />
-          </el-select>
+          <PositionTreeSelect v-model="form.positionIds" />
         </el-form-item>
         <el-form-item label="账号有效期">
           <el-date-picker
@@ -534,10 +520,11 @@ import { reactive, ref, onActivated, watch } from 'vue'
 import { ElMessage, ElMessageBox, type FormInstance, type FormRules } from 'element-plus'
 import { Search, Refresh, Plus, Upload, Download, Phone } from '@element-plus/icons-vue'
 import { userApi, type UserDTO } from '@/api/users'
-import { orgApi, type DeptDTO, type RoleDTO, type PositionDTO } from '@/api/org'
+import { orgApi, type DeptDTO, type RoleDTO } from '@/api/org'
 import { useAuthStore } from '@/stores/auth'
 import { usePasswordPolicy } from '@/composables/usePasswordPolicy'
 import OrgTreeSelect from '@/components/common/OrgTreeSelect.vue'
+import PositionTreeSelect from '@/components/common/PositionTreeSelect.vue'
 
 const auth = useAuthStore()
 // 密码策略（与系统设置 sys.password.* 对齐）：新建 / 重置密码框共用动态 placeholder 与校验
@@ -554,7 +541,6 @@ interface DeptNode {
 }
 const deptTree = ref<DeptNode[]>([{ id: 0, name: '天行集团（全部）', children: [] }])
 const roleOptions = ref<RoleDTO[]>([])
-const positionOpts = ref<PositionDTO[]>([])
 
 function deptToNode(d: DeptDTO): DeptNode {
   return {
@@ -565,14 +551,12 @@ function deptToNode(d: DeptDTO): DeptNode {
 }
 
 async function loadOrgRefs() {
-  const [tree, roles, positions] = await Promise.all([
+  const [tree, roles] = await Promise.all([
     orgApi.deptTree(1),
     orgApi.listRoles(),
-    orgApi.listPositions(),
   ])
   deptTree.value = [{ id: 0, name: '天行集团（全部）', children: tree.map(deptToNode) }]
   roleOptions.value = roles
-  positionOpts.value = positions
 }
 
 function roleLabel(code: string) {
