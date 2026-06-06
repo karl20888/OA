@@ -64,20 +64,6 @@
           </el-select>
           <span class="muted">将逐步应用到各列表页</span>
         </el-form-item>
-        <el-form-item label="字体大小">
-          <el-radio-group v-model="form.fontSize">
-            <el-radio-button value="small">
-              小
-            </el-radio-button>
-            <el-radio-button value="normal">
-              标准
-            </el-radio-button>
-            <el-radio-button value="large">
-              大
-            </el-radio-button>
-          </el-radio-group>
-          <span class="muted">立即应用到全局界面</span>
-        </el-form-item>
         <el-form-item label="接收通知">
           <el-switch v-model="form.notifyEnabled" />
         </el-form-item>
@@ -113,16 +99,12 @@ const form = reactive<Preferences>({
   sidebarCollapsed: false,
   pageSize: 20,
   notifyEnabled: true,
-  fontSize: 'normal',
 })
 
 async function load() {
   loading.value = true
   try {
     Object.assign(form, await profileApi.getPreferences())
-    if (!form.fontSize) form.fontSize = 'normal'
-    // 加载后即应用字体大小（持久化偏好跨设备恢复）
-    app.setFontSize(form.fontSize)
   } finally {
     loading.value = false
   }
@@ -133,10 +115,9 @@ async function save() {
   try {
     const saved = await profileApi.updatePreferences({ ...form })
     Object.assign(form, saved)
-    // 立即生效项：侧边栏折叠 + 主题 + 字体大小
+    // 立即生效项：侧边栏折叠 + 主题
     app.setSidebarCollapsed(form.sidebarCollapsed)
     app.setTheme(form.theme)
-    app.setFontSize(form.fontSize || 'normal')
     ElMessage.success('偏好已保存')
   } finally {
     saving.value = false

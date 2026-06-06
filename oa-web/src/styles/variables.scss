@@ -13,21 +13,35 @@ $color-warning: #f59e0b;
 $color-danger:  #ef4444;
 $color-info:    #6366f1;
 
-// 中性色
-$text-primary:    #111827;
-$text-secondary:  #4b5563;
-$text-tertiary:   #9ca3af;
-$text-disabled:   #d1d5db;
-$text-inverse:    #ffffff;
+// 中性色 —— ⚠ 两层令牌(深色模式关键)：
+//   `$*-l` 浅色字面量(真值)：唯一供 styles/global.scss 播种 :root；勿在组件里直接用。
+//   `$text-*`/`$bg-*`/`$border-*` 消费令牌：解析到运行时 var(--*)，组件一律用它们，
+//     故 html.dark 一切即整体变暗。切勿对消费令牌套 lighten()/darken()/rgba() 等
+//     SCSS 颜色函数——它们是 var() 字符串而非颜色值，编译会炸。
+$text-primary-l:   #111827;
+$text-secondary-l: #4b5563;
+$text-tertiary-l:  #9ca3af;
+$text-disabled-l:  #d1d5db;
+$bg-page-l:        #f5f7fa;
+$bg-card-l:        #ffffff;
+$bg-hover-l:       #f3f4f6;
+$bg-active-l:      #e5e7eb;
+$border-light-l:   #f0f0f0;
+$border-base-l:    #e5e7eb;
+$border-strong-l:  #d1d5db;
 
-$bg-page:         #f5f7fa;
-$bg-card:         #ffffff;
-$bg-hover:        #f3f4f6;
-$bg-active:       #e5e7eb;
-
-$border-light:    #f0f0f0;
-$border-base:     #e5e7eb;
-$border-strong:   #d1d5db;
+$text-primary:    var(--text-primary);
+$text-secondary:  var(--text-secondary);
+$text-tertiary:   var(--text-tertiary);
+$text-disabled:   var(--text-disabled);
+$text-inverse:    #ffffff;             // 反白文字恒为白(覆盖在彩色/品牌背景上)，不入暗色
+$bg-page:         var(--bg-page);
+$bg-card:         var(--bg-card);
+$bg-hover:        var(--bg-hover);
+$bg-active:       var(--bg-active);
+$border-light:    var(--border-light);
+$border-base:     var(--border-base);
+$border-strong:   var(--border-strong);
 
 // 侧边栏（深色科技感）
 $sidebar-bg:        #0f172a;
@@ -38,7 +52,8 @@ $sidebar-text-active: #ffffff;
 $sidebar-logo-bg:   #020617;
 
 // 顶部
-$header-bg:       #ffffff;
+$header-bg-l:     #ffffff;             // 浅色字面量(供 global.scss 播种 --header-bg)
+$header-bg:       var(--header-bg);    // 顶栏背景随深色变暗
 $header-height:   56px;
 $tabs-height:     40px;
 $breadcrumb-height: 36px;

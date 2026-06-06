@@ -489,8 +489,8 @@ onMounted(() => {
     display: flex; flex-direction: column; gap: 4px;
     padding: $sp-2 $sp-3; border-radius: 6px; cursor: pointer;
     border: 1px solid $border-light;
-    &:hover { background: #f8fafc; }
-    &.active { background: #eff6ff; border-color: #3b82f6; }
+    &:hover { background: var(--bg-hover); }
+    &.active { background: color-mix(in srgb, var(--brand-primary) 12%, transparent); border-color: var(--brand-primary); }
     .fl-top { display: flex; align-items: baseline; gap: $sp-2; min-width: 0; }
     .fl-label { flex: 1; min-width: 0; font-weight: 500;
       white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -502,5 +502,5 @@ onMounted(() => {
   }
 }
 .preview-foot { margin-top: $sp-4; padding-top: $sp-3; border-top: 1px dashed $border-light; }
-.schema-json { margin-top: $sp-2; padding: $sp-3; background: #f8fafc; color: #334155; font-size: 12px; border: 1px solid $border-light; border-radius: 6px; overflow:auto; max-height: 240px; }
+.schema-json { margin-top: $sp-2; padding: $sp-3; background: var(--bg-hover); color: var(--text-secondary); font-size: 12px; border: 1px solid $border-light; border-radius: 6px; overflow:auto; max-height: 240px; }
 </style>

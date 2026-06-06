@@ -19,6 +19,8 @@ import 'element-plus/theme-chalk/el-loading.css'
 // Element Plus 官方暗色 CSS 变量（item3 深色模式）：切到 html.dark 即整组件变暗
 import 'element-plus/theme-chalk/dark/css-vars.css'
 
+// 注：grid-layout-plus 1.1.x 用 css-injected-by-js 打包，样式随组件 import 自动注入，无需单独引 CSS。
+
 import './styles/global.scss'
 
 // 须在任何组件挂载 / echarts 初始化之前执行,消除滚轮事件的 non-passive 违规警告。

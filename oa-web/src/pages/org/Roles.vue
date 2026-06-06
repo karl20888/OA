@@ -583,19 +583,20 @@ async function submitGrant() {
 
 // ── 权限包复制 ──
 const copyOpen = ref(false)
-const copyFrom = ref<number>(0)
+const copyFrom = ref<number>()
 const copyTo = ref<number[]>([])
 const copySubmitting = ref(false)
 function openCopy() {
-  copyFrom.value = 0
+  copyFrom.value = undefined
   copyTo.value = []
   copyOpen.value = true
 }
 async function submitCopy() {
-  if (!copyFrom.value || !copyTo.value.length) return
+  const from = copyFrom.value
+  if (!from || !copyTo.value.length) return
   copySubmitting.value = true
   try {
-    await orgApi.copyRolePerms(copyFrom.value, copyTo.value)
+    await orgApi.copyRolePerms(from, copyTo.value)
     ElMessage.success(`已复制权限到 ${copyTo.value.length} 个角色`)
     copyOpen.value = false
   } finally {

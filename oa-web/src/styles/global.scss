@@ -8,16 +8,20 @@
   --color-warning:    #{$color-warning};
   --color-danger:     #{$color-danger};
   --color-info:       #{$color-info};
-  --bg-page:          #{$bg-page};
-  --bg-card:          #{$bg-card};
-  --bg-hover:         #{$bg-hover};
-  --bg-active:        #{$bg-active};
-  --text-primary:     #{$text-primary};
-  --text-secondary:   #{$text-secondary};
-  --text-tertiary:    #{$text-tertiary};
-  --border-light:     #{$border-light};
-  --border-base:      #{$border-base};
-  --border-strong:    #{$border-strong};
+  // 注：表面/文字/边框播种必须用 `$*-l` 浅色字面量；消费令牌 $bg-page 等现已是
+  // var(--bg-page)，若在此 #{$bg-page} 会生成 `--bg-page: var(--bg-page)` 自指死循环。
+  --bg-page:          #{$bg-page-l};
+  --bg-card:          #{$bg-card-l};
+  --bg-hover:         #{$bg-hover-l};
+  --bg-active:        #{$bg-active-l};
+  --text-primary:     #{$text-primary-l};
+  --text-secondary:   #{$text-secondary-l};
+  --text-tertiary:    #{$text-tertiary-l};
+  --text-disabled:    #{$text-disabled-l};
+  --border-light:     #{$border-light-l};
+  --border-base:      #{$border-base-l};
+  --border-strong:    #{$border-strong-l};
+  --header-bg:        #{$header-bg-l};
   --shadow-sm:        #{$shadow-sm};
   --shadow-md:        #{$shadow-md};
   --shadow-lg:        #{$shadow-lg};
@@ -33,9 +37,11 @@ html.dark {
   --text-primary:   #e5eaf3;
   --text-secondary: #cfd3dc;
   --text-tertiary:  #a3a6ad;
+  --text-disabled:  #6b6d76;
   --border-light:   #2b2b2c;
   --border-base:    #414243;
   --border-strong:  #58585b;
+  --header-bg:      #141414;
   --shadow-sm:      0 1px 2px 0 rgba(0, 0, 0, 0.40);
   --shadow-md:      0 4px 6px -1px rgba(0, 0, 0, 0.50);
   --shadow-lg:      0 10px 15px -3px rgba(0, 0, 0, 0.60);
