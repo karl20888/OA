@@ -16,6 +16,7 @@
     "dayjs": "^1.11.21",
     "echarts": "^6.1.0",
     "element-plus": "^2.8.1",
+    "grid-layout-plus": "^1.1.1",
     "nprogress": "^0.2.0",
     "pinia": "^2.2.2",
     "vue": "^3.4.38",

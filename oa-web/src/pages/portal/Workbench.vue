@@ -8,7 +8,25 @@
           {{ greeting }}，<strong>{{ auth.user?.nickname || '管理员' }}</strong> 👋
         </div>
         <div class="sub">
-          今天是 {{ today }}
+          今天是 {{ today }} · <strong>{{ portalMeta.label }}</strong> {{ portalMeta.scope }}
+        </div>
+        <!-- ── 门户切换器（独立于布局编辑模式） ── -->
+        <div class="portal-switch">
+          <el-radio-group
+            v-model="portal"
+            size="small"
+          >
+            <el-radio-button
+              v-for="p in PORTALS"
+              :key="p.key"
+              :value="p.key"
+            >
+              <el-icon class="ps-icon">
+                <component :is="p.icon" />
+              </el-icon>
+              {{ p.label }}
+            </el-radio-button>
+          </el-radio-group>
         </div>
       </div>
       <div class="hero-meta">
@@ -24,712 +42,329 @@
         >
           编辑布局
         </el-button>
-        <template v-else>
-          <el-button
-            class="hero-edit-btn"
-            size="small"
-            type="primary"
-            :loading="savingLayout"
-            :icon="Check"
-            @click="saveLayout"
-          >
-            保存布局
-          </el-button>
-          <el-button
-            class="hero-edit-btn"
-            size="small"
-            :icon="Close"
-            @click="cancelEdit"
-          >
-            取消
-          </el-button>
-        </template>
-      </div>
-    </section>
-
-    <!-- ── 编辑布局面板：拖拽手柄 + 显隐开关 + 上移/下移 ── -->
-    <section
-      v-if="editMode"
-      class="oa-card layout-editor"
-    >
-      <div class="oa-card-header">
-        <div>
-          <div class="title">
-            自定义工作台布局
-          </div>
-          <div class="subtitle">
-            拖动手柄排序，或用上移/下移微调；关闭开关即隐藏该区块。Hero 问候栏固定不可调。
-          </div>
-        </div>
-      </div>
-      <ul class="le-list">
-        <li
-          v-for="(b, idx) in draftBlocks"
-          :key="b.key"
-          class="le-item"
-          :class="{ 'le-dragging': dragIndex === idx, 'le-hidden': !b.visible }"
-          draggable="true"
-          @dragstart="onDragStart(idx)"
-          @dragover.prevent="onDragOver(idx)"
-          @drop.prevent="onDrop(idx)"
-          @dragend="onDragEnd"
-        >
-          <span
-            class="le-handle"
-            title="拖动排序"
-          >
-            <el-icon><Rank /></el-icon>
-          </span>
-          <span class="le-name">{{ blockTitle(b.key) }}</span>
-          <div class="le-ctl">
-            <el-button
-              size="small"
-              text
-              :icon="ArrowUpBold"
-              :disabled="idx === 0"
-              title="上移"
-              @click="moveUp(idx)"
-            />
-            <el-button
-              size="small"
-              text
-              :icon="ArrowDownBold"
-              :disabled="idx === draftBlocks.length - 1"
-              title="下移"
-              @click="moveDown(idx)"
-            />
-            <el-switch
-              v-model="b.visible"
-              size="small"
-              inline-prompt
-              active-text="显"
-              inactive-text="隐"
-            />
-          </div>
-        </li>
-      </ul>
-    </section>
-
-    <!-- ── 可配置区块按用户布局渲染 ── -->
-    <template
-      v-for="b in renderBlocks"
-      :key="b.key"
-    >
-      <!-- KPI 组 -->
-      <section
-        v-if="b.key === 'kpis'"
-        class="kpis"
-      >
-        <div
-          v-for="k in kpis"
-          :key="k.label"
-          class="kpi oa-card kpi-clickable"
-          :style="{ '--accent': k.color }"
-          @click="goKpi(k.to)"
-        >
-          <div class="kpi-icon">
-            <el-icon :size="22">
-              <component :is="k.icon" />
-            </el-icon>
-          </div>
-          <div class="kpi-body">
-            <div class="kpi-label">
-              {{ k.label }}
-            </div>
-            <div class="kpi-value">
-              {{ k.value }}<span class="kpi-unit">{{ k.unit }}</span>
-            </div>
-            <div class="kpi-delta">
-              查看详情
-              <el-icon :size="12">
-                <ArrowRight />
-              </el-icon>
-            </div>
-          </div>
-        </div>
-      </section>
-
-      <!-- 流程趋势图 -->
-      <section
-        v-else-if="b.key === 'trend'"
-        class="oa-card chart-card"
-      >
-        <div class="oa-card-header">
-          <div>
-            <div class="title">
-              流程发起趋势（最近 30 天）
-            </div>
-            <div class="subtitle">
-              近 {{ rangeDays }} 天流程发起 / 完成趋势
-            </div>
-          </div>
-          <div class="actions">
-            <el-radio-group
-              v-model="chartRange"
-              size="small"
-            >
-              <el-radio-button value="7d">
-                7 天
-              </el-radio-button>
-              <el-radio-button value="30d">
-                30 天
-              </el-radio-button>
-              <el-radio-button value="90d">
-                90 天
-              </el-radio-button>
-            </el-radio-group>
-          </div>
-        </div>
-        <div class="oa-card-body">
-          <v-chart
-            :option="chartOption"
-            :autoresize="{ throttle: 300 }"
-            style="height:300px"
-          />
-        </div>
-      </section>
-
-      <!-- 通知公告 -->
-      <section
-        v-else-if="b.key === 'notices'"
-        class="oa-card"
-      >
-        <div class="oa-card-header">
-          <div class="title">
-            通知公告
-          </div>
-          <a
-            class="more"
-            @click="goNotifications"
-          >更多 →</a>
-        </div>
-        <ul
-          v-if="notices.length"
-          class="notice-list"
-        >
-          <li
-            v-for="n in notices"
-            :key="n.id"
-            @click="goNotifications"
-          >
-            <el-tag
-              size="small"
-              :type="noticeTag(n.type).type"
-              effect="plain"
-            >
-              {{ noticeTag(n.type).label }}
-            </el-tag>
-            <span class="nl-title">{{ n.title }}</span>
-            <span class="nl-time">{{ noticeTime(n.createdAt) }}</span>
-          </li>
-        </ul>
-        <div
+        <span
           v-else
-          class="notice-empty"
+          class="hero-editing-tag"
         >
-          暂无通知公告
-        </div>
-      </section>
+          <el-icon><Operation /></el-icon> 编辑布局中…（操作见右侧素材库）
+        </span>
+      </div>
+    </section>
 
-      <!-- 重要提醒 -->
-      <ImportantAlerts
-        v-else-if="b.key === 'alerts'"
-      />
+    <!-- ── 编辑提示条 ── -->
+    <div
+      v-if="editMode"
+      class="wb-edit-hint"
+    >
+      <el-icon><InfoFilled /></el-icon>
+      拖动卡片标题栏调整位置，拖右下角缩放；从右侧素材库拖入或点击添加卡片；点卡片右上角 ✕ 移除。
+    </div>
 
-      <!-- 我的待办表 -->
-      <section
-        v-else-if="b.key === 'todo'"
-        class="oa-card todo-card"
+    <!-- ── 门户维度提示条（非编辑态展示当前口径） ── -->
+    <div
+      v-if="!editMode"
+      class="wb-portal-hint"
+      :class="`portal-${portal}`"
+    >
+      <el-icon><component :is="portalMeta.icon" /></el-icon>
+      <span>当前为 <strong>{{ portalMeta.label }}</strong> · {{ portalMeta.desc }}</span>
+      <span
+        v-if="hiddenByPortal > 0"
+        class="wb-portal-hidden"
       >
-        <div class="oa-card-header">
-          <div>
-            <div class="title">
-              我的待办
-            </div>
-            <div class="subtitle">
-              共 {{ todoTotal }} 条待处理
-            </div>
-          </div>
-          <el-tabs
-            v-model="todoTab"
-            class="todo-tabs"
-          >
-            <el-tab-pane
-              label="全部"
-              name="all"
-            />
-            <el-tab-pane
-              label="今日"
-              name="today"
-            />
-            <el-tab-pane
-              label="本周"
-              name="week"
-            />
-            <el-tab-pane
-              label="逾期"
-              name="overdue"
-            />
-          </el-tabs>
-        </div>
-        <el-table
-          v-loading="todoLoading"
-          :data="filteredTodos"
-          stripe
-          size="default"
-          empty-text="暂无待办任务（可去 流程目录 发起一笔流程）"
-        >
-          <el-table-column
-            type="index"
-            width="55"
-            label="#"
-          />
-          <el-table-column
-            label="标题"
-            min-width="260"
-          >
-            <template #default="{ row }">
-              <a
-                class="td-title"
-                @click="openDrawer(row)"
-              >{{ row.processName || row.processKey }} · {{ row.name }}</a>
-            </template>
-          </el-table-column>
-          <el-table-column
-            label="类型"
-            width="130"
-          >
-            <template #default="{ row }">
-              <el-tag
-                size="small"
-                type="primary"
-                effect="plain"
-              >
-                {{ row.processKey }}
-              </el-tag>
-            </template>
-          </el-table-column>
-          <el-table-column
-            label="发起人"
-            width="140"
-          >
-            <template #default="{ row }">
-              {{ applicantOf(row) }}
-            </template>
-          </el-table-column>
-          <el-table-column
-            label="当前节点"
-            width="160"
-          >
-            <template #default="{ row }">
-              {{ row.name }}
-            </template>
-          </el-table-column>
-          <el-table-column
-            label="创建时间"
-            width="170"
-          >
-            <template #default="{ row }">
-              {{ fmtTime(row.createTime) }}
-            </template>
-          </el-table-column>
-          <el-table-column
-            label="耗时"
-            width="90"
-          >
-            <template #default="{ row }">
-              <el-tag
-                size="small"
-                :type="elapsedHours(row) > 24 ? 'danger' : 'success'"
-                effect="plain"
-              >
-                {{ elapsedHours(row) }} h
-              </el-tag>
-            </template>
-          </el-table-column>
-          <el-table-column
-            label="操作"
-            width="160"
-            align="center"
-            fixed="right"
-          >
-            <template #default="{ row }">
-              <el-button
-                size="small"
-                type="primary"
-                plain
-                @click="actions.approve(row)"
-              >
-                同意
-              </el-button>
-              <el-button
-                size="small"
-                type="danger"
-                plain
-                @click="actions.reject(row)"
-              >
-                拒绝
-              </el-button>
-            </template>
-          </el-table-column>
-        </el-table>
-      </section>
-    </template>
+        已按当前口径聚焦 {{ shownByPortal }} 张卡片（{{ hiddenByPortal }} 张与本维度无关，切换门户可见）
+      </span>
+    </div>
 
-    <!-- 待办审批抽屉 -->
-    <ApprovalDrawer
-      v-model:visible="drawerVisible"
-      :instance-id="drawerInstanceId"
-      :task-id="drawerTaskId"
-      mode="act"
-      @done="onDrawerDone"
+    <!-- ── 栅格 ── -->
+    <div
+      ref="wrapperRef"
+      class="wb-grid-wrap"
+      :class="[{ editing: editMode }, `portal-${portal}`]"
+    >
+      <grid-layout
+        ref="gridRef"
+        v-model:layout="gridLayout"
+        :col-num="12"
+        :row-height="ROW_H"
+        :margin="[16, 16]"
+        :is-draggable="editMode"
+        :is-resizable="editMode"
+        :responsive="true"
+        :breakpoints="{ lg: 1200, md: 996, sm: 768, xs: 480, xxs: 0 }"
+        :cols="{ lg: 12, md: 10, sm: 6, xs: 4, xxs: 2 }"
+        :vertical-compact="true"
+        :use-css-transforms="true"
+      >
+        <grid-item
+          v-for="c in gridLayout"
+          :key="c.i"
+          :i="c.i"
+          :x="c.x"
+          :y="c.y"
+          :w="c.w"
+          :h="c.h"
+          :min-w="metaOf(c)?.minSize.w ?? 1"
+          :min-h="metaOf(c)?.minSize.h ?? 1"
+          :max-w="metaOf(c)?.maxSize.w ?? 12"
+          :max-h="metaOf(c)?.maxSize.h ?? 12"
+          drag-allow-from=".wb-card-hd"
+        >
+          <div
+            v-if="c.i === DROP_ID"
+            class="wb-drop-ph"
+          >
+            {{ metaOf(c)?.title || '放置卡片' }}
+          </div>
+          <WorkbenchCard
+            v-else-if="metaOf(c)"
+            :meta="metaOf(c)!"
+            :editing="editMode"
+            @remove="removeCard(c.type)"
+          />
+        </grid-item>
+      </grid-layout>
+
+      <!-- 空态 -->
+      <div
+        v-if="loaded && !gridLayout.length && !editMode"
+        class="wb-empty"
+      >
+        <el-empty :description="layout.length ? '当前门户维度下暂无对应卡片，切换门户或添加卡片试试' : '工作台还是一张白纸，添加几张卡片吧'">
+          <el-button
+            type="primary"
+            :icon="Operation"
+            @click="enterEdit"
+          >
+            添加卡片
+          </el-button>
+          <el-button
+            :icon="RefreshLeft"
+            @click="onRestoreDefault"
+          >
+            恢复默认布局
+          </el-button>
+        </el-empty>
+      </div>
+    </div>
+
+    <!-- ── 卡片素材库抽屉 ── -->
+    <CardLibraryDrawer
+      :open="editMode"
+      :added-types="addedTypes"
+      :saving="saving"
+      @close="cancelEdit"
+      @add="addCard"
+      @save="onSave"
+      @reset="resetDefault"
+      @item-dragstart="onLibDragStart"
+      @item-drag="onLibDrag"
+      @item-dragend="onLibDragEnd"
     />
   </div>
 </template>
 
 <script setup lang="ts">
-import { computed, ref, markRaw, reactive, onActivated, watch } from 'vue'
-import http from '@/api/client'
-import { useRouter } from 'vue-router'
-import { ElMessage } from 'element-plus'
-import { use } from 'echarts/core'
-import { CanvasRenderer } from 'echarts/renderers'
-import { LineChart, BarChart } from 'echarts/charts'
-import {
-  GridComponent, TooltipComponent, LegendComponent, TitleComponent,
-} from 'echarts/components'
-import VChart from 'vue-echarts'
+import { ref, computed, watch, onMounted, onActivated, onBeforeUnmount } from 'vue'
 import dayjs from 'dayjs'
+import { ElMessage } from 'element-plus'
+import { GridLayout, GridItem } from 'grid-layout-plus'
 import {
-  Calendar, ArrowRight,
-  Tickets, Money, Stopwatch, TrendCharts,
-  Operation, Check, Close, Rank, ArrowUpBold, ArrowDownBold,
+  Calendar, Operation, RefreshLeft, InfoFilled,
+  User, OfficeBuilding, House, Histogram,
 } from '@element-plus/icons-vue'
 import { useAuthStore } from '@/stores/auth'
-import { flowApi, type FlowTask } from '@/api/flow'
-import { notificationApi, type Notification } from '@/api/notification'
-import { profileApi, type Preferences, type WorkbenchBlockLayout } from '@/api/profile'
-import ImportantAlerts from '@/components/workbench/ImportantAlerts.vue'
-import ApprovalDrawer from '@/components/flow/ApprovalDrawer.vue'
-import { useTaskActions } from '@/composables/useTaskActions'
-import { useUserNames } from '@/composables/useUserNames'
+import { useWorkbenchLayout } from '@/composables/useWorkbenchLayout'
+import { CARD_MAP, type CardCategory } from '@/components/workbench/cardRegistry'
+import type { WorkbenchCardLayout } from '@/api/profile'
+import WorkbenchCard from '@/components/workbench/WorkbenchCard.vue'
+import CardLibraryDrawer from '@/components/workbench/CardLibraryDrawer.vue'
 
-use([CanvasRenderer, LineChart, BarChart, GridComponent, TooltipComponent, LegendComponent, TitleComponent])
+const ROW_H = 80
+const DROP_ID = '__drop__'
+
+// ───────────────────────────────────────────────────────────────
+// 多门户配置（需求 3.2 ①）：个人 / 部门 / 子公司 / 集团 四维度切换。
+// 纯前端：门户决定「展示哪组卡片的数据口径」，与「可配置布局」正交——
+// 布局编辑只管卡片显隐与排列，门户只改非编辑态的展示口径，互不破坏。
+// 复用现有端点：个人维度走 flow 个人卡 / 通知卡；子公司·集团走 admin 统计卡。
+// 卡片按 registry 的 category 归口：flow/alert/info = 个人/部门视角，stat = 全量统计。
+// ───────────────────────────────────────────────────────────────
+type PortalKey = 'personal' | 'dept' | 'subsidiary' | 'group'
+
+interface PortalDef {
+  key: PortalKey
+  label: string
+  scope: string
+  desc: string
+  icon: typeof User
+  /** 该门户聚焦的卡片分类；落入则展示，其余在该门户下淡出隐藏。 */
+  cats: CardCategory[]
+}
+
+const PORTALS: PortalDef[] = [
+  { key: 'personal',   label: '个人门户', scope: '· 个人视图',   desc: '聚焦本人待办 / 我发起 / 抄送我 / 我的通知等个人维度数据', icon: User,           cats: ['flow', 'alert', 'info'] },
+  { key: 'dept',       label: '部门门户', scope: '· 本部门视图', desc: '本部门视角的流程动态与统计（数据口径标注「本部门」）',     icon: OfficeBuilding, cats: ['flow', 'alert', 'info', 'stat'] },
+  { key: 'subsidiary', label: '子公司门户', scope: '· 子公司视图', desc: '子公司全量统计——流程 KPI / 发起趋势 / 数据总览',          icon: House,          cats: ['stat', 'flow'] },
+  { key: 'group',      label: '集团门户', scope: '· 全局视图',   desc: '集团全量统计——全局 KPI / 趋势 / 各流程量总览',           icon: Histogram,      cats: ['stat', 'flow'] },
+]
+const PORTAL_MAP = Object.fromEntries(PORTALS.map(p => [p.key, p])) as Record<PortalKey, PortalDef>
+const PORTAL_LS_KEY = 'oa.portal'
+
+function loadPortal(): PortalKey {
+  try {
+    const v = localStorage.getItem(PORTAL_LS_KEY) as PortalKey | null
+    if (v && PORTAL_MAP[v]) return v
+  } catch { /* ignore */ }
+  return 'personal'
+}
+const portal = ref<PortalKey>(loadPortal())
+const portalMeta = computed(() => PORTAL_MAP[portal.value])
+watch(portal, v => { try { localStorage.setItem(PORTAL_LS_KEY, v) } catch { /* ignore */ } })
 
 const auth = useAuthStore()
-const router = useRouter()
-const now = new Date()
+const {
+  layout, editMode, saving,
+  load, save, enterEdit, cancelEdit, resetDefault, addCard, removeCard,
+} = useWorkbenchLayout()
 
+// ── Hero 问候 ──
+const now = new Date()
 const hh = now.getHours()
 const greeting = hh < 6 ? '凌晨好' : hh < 12 ? '早上好' : hh < 14 ? '中午好' : hh < 18 ? '下午好' : '晚上好'
 const today = dayjs(now).format('YYYY 年 MM 月 DD 日 dddd')
-const daysToWeekend = (() => {
-  const w = now.getDay()
-  return w === 0 ? 0 : 6 - w
-})()
+const daysToWeekend = (() => { const w = now.getDay(); return w === 0 ? 0 : 6 - w })()
 
-// ─────────────────────────────────────────────────────────────
-// 工作台拖拽自定义布局（需求 3.3）
-// Hero 问候栏固定不可配；下列区块可排序 / 显隐，持久化到用户偏好。
-// ─────────────────────────────────────────────────────────────
-interface BlockMeta { key: string; title: string; order: number }
-const BLOCKS: BlockMeta[] = [
-  { key: 'kpis',    title: '关键指标卡 (KPI)', order: 0 },
-  { key: 'trend',   title: '流程发起趋势图',   order: 1 },
-  { key: 'notices', title: '通知公告',         order: 2 },
-  { key: 'alerts',  title: '重要提醒',         order: 3 },
-  { key: 'todo',    title: '我的待办',         order: 4 },
-]
-const BLOCK_TITLE: Record<string, string> = Object.fromEntries(BLOCKS.map(b => [b.key, b.title]))
-function blockTitle(key: string): string { return BLOCK_TITLE[key] || key }
+function metaOf(c: WorkbenchCardLayout) { return CARD_MAP[c.type] }
+const addedTypes = computed(() => layout.value.filter(c => c.i !== DROP_ID).map(c => c.type))
 
-/** 默认布局：全部显示、按 BLOCKS 原序。 */
-function defaultLayout(): WorkbenchBlockLayout[] {
-  return BLOCKS.map(b => ({ key: b.key, visible: true, order: b.order }))
+// 门户口径过滤：仅保留分类落在当前门户聚焦集内的卡片（拖入占位 DROP_ID 恒保留）。
+function inPortal(c: WorkbenchCardLayout): boolean {
+  if (c.i === DROP_ID) return true
+  const cat = CARD_MAP[c.type]?.category
+  return !!cat && portalMeta.value.cats.includes(cat)
 }
+const displayLayout = computed(() => layout.value.filter(inPortal))
 
-/** 把后端持久化的布局规整到当前 BLOCKS 全集：补齐新增区块、剔除失效 key。 */
-function normalizeLayout(saved?: WorkbenchBlockLayout[] | null): WorkbenchBlockLayout[] {
-  if (!Array.isArray(saved) || !saved.length) return defaultLayout()
-  const byKey = new Map(saved.map(s => [s.key, s]))
-  const known = BLOCKS.map((b) => {
-    const s = byKey.get(b.key)
-    return {
-      key: b.key,
-      visible: s ? s.visible !== false : true,
-      order: s && typeof s.order === 'number' ? s.order : b.order,
-    }
-  })
-  return [...known].sort((a, b) => a.order - b.order)
-}
+// 栅格绑定：编辑态用全量 layout（保证拖拽/缩放/拖入双向同步），
+// 非编辑态用门户过滤后的子集（只改展示口径，不污染已保存布局）。
+const gridLayout = computed<WorkbenchCardLayout[]>({
+  get: () => (editMode.value ? layout.value : displayLayout.value),
+  set: (val) => { if (editMode.value) layout.value = val },
+})
 
-// 生效布局（展示态）
-const layout = ref<WorkbenchBlockLayout[]>(defaultLayout())
-// 渲染列表：仅 visible，按 order 升序
-const renderBlocks = computed(() =>
-  [...layout.value].filter(b => b.visible).sort((a, b) => a.order - b.order),
+const shownByPortal = computed(() => displayLayout.value.filter(c => c.i !== DROP_ID).length)
+const hiddenByPortal = computed(() =>
+  layout.value.filter(c => c.i !== DROP_ID).length - shownByPortal.value,
 )
 
-// ── 编辑态 ──
-const editMode = ref(false)
-const savingLayout = ref(false)
-// 编辑草稿（按当前显示顺序排列，含隐藏项）；保存才回写 layout
-const draftBlocks = ref<WorkbenchBlockLayout[]>([])
+const loaded = ref(false)
+async function reload() {
+  await load()
+  loaded.value = true
+}
+onMounted(reload)
+onActivated(reload)
 
-function enterEdit() {
-  // 按 order 排好的草稿副本（含隐藏区块，便于重新打开）
-  draftBlocks.value = [...layout.value].sort((a, b) => a.order - b.order).map(b => ({ ...b }))
-  editMode.value = true
-}
-function cancelEdit() {
-  editMode.value = false
-  dragIndex.value = -1
-}
-
-/** 把草稿按当前数组先后顺序重排 order（0..n），并写回展示布局。 */
-function syncDraftOrder() {
-  draftBlocks.value.forEach((b, i) => { b.order = i })
-}
-function moveUp(idx: number) {
-  if (idx <= 0) return
-  const arr = draftBlocks.value
-  ;[arr[idx - 1], arr[idx]] = [arr[idx], arr[idx - 1]]
-  syncDraftOrder()
-}
-function moveDown(idx: number) {
-  const arr = draftBlocks.value
-  if (idx >= arr.length - 1) return
-  ;[arr[idx + 1], arr[idx]] = [arr[idx], arr[idx + 1]]
-  syncDraftOrder()
-}
-
-// 原生 HTML5 拖拽
-const dragIndex = ref(-1)
-function onDragStart(idx: number) { dragIndex.value = idx }
-function onDragOver(idx: number) {
-  const from = dragIndex.value
-  if (from === -1 || from === idx) return
-  const arr = draftBlocks.value
-  const [moved] = arr.splice(from, 1)
-  arr.splice(idx, 0, moved)
-  dragIndex.value = idx
-}
-function onDrop(_idx: number) { syncDraftOrder() }
-function onDragEnd() { dragIndex.value = -1; syncDraftOrder() }
-
-async function saveLayout() {
-  syncDraftOrder()
-  const next = draftBlocks.value.map(b => ({ key: b.key, visible: b.visible, order: b.order }))
-  savingLayout.value = true
+async function onSave() {
   try {
-    // 后端 update_prefs 整体替换 prefs，故先取全量再并入 workbenchLayout，避免清空其它偏好。
-    let base: Partial<Preferences> = {}
-    try { base = await profileApi.getPreferences() } catch { /* 取不到则只发布局 */ }
-    await profileApi.updatePreferences({ ...base, workbenchLayout: next })
-    layout.value = normalizeLayout(next)
-    editMode.value = false
-    dragIndex.value = -1
+    await save()
     ElMessage.success('工作台布局已保存')
-  } catch {
-    /* 拦截器已 toast */
-  } finally {
-    savingLayout.value = false
-  }
+  } catch { /* 拦截器已 toast */ }
 }
-
-async function loadLayout() {
+async function onRestoreDefault() {
+  resetDefault()
   try {
-    const p = await profileApi.getPreferences()
-    layout.value = normalizeLayout(p?.workbenchLayout)
-  } catch {
-    layout.value = defaultLayout()
-  }
-}
-
-const kpiValues = reactive({
-  todo:        0,
-  started:     0,
-  approved:    0,
-  definitions: 0,
-})
-
-const kpis = computed(() => [
-  { label: '我的待办',   value: kpiValues.todo,        unit: ' 条', icon: markRaw(Tickets),    color: '#3b82f6', to: '/flow/todo' },
-  { label: '我发起的',   value: kpiValues.started,     unit: ' 笔', icon: markRaw(TrendCharts), color: '#10b981', to: '/flow/started' },
-  { label: '我已审批',   value: kpiValues.approved,    unit: ' 笔', icon: markRaw(Money),      color: '#06b6d4', to: '/flow/my-approved' },
-  { label: '已部署流程', value: kpiValues.definitions, unit: ' 个', icon: markRaw(Stopwatch),  color: '#a855f7', to: '/flow/definitions' },
-])
-
-async function loadDashboard() {
-  try {
-    const r = await http.get<any, any>('/flow/dashboard')
-    kpiValues.todo        = Number(r.todoCount        || 0)
-    kpiValues.started     = Number(r.startedCount     || 0)
-    kpiValues.approved    = Number(r.approvedCount    || 0)
-    kpiValues.definitions = Number(r.definitionsCount || 0)
+    await save()
+    ElMessage.success('已恢复默认布局')
   } catch { /* 拦截器已 toast */ }
 }
 
-// ── 我的待办（真实 Flowable 数据，复用 flow/Todo.vue 逻辑）──
-const { nameOf, preload } = useUserNames()
-const todos = ref<FlowTask[]>([])
-const todoTotal = ref(0)
-const todoLoading = ref(false)
-async function loadTodos() {
-  todoLoading.value = true
-  try {
-    const resp = await flowApi.todo({ pageSize: 20 })
-    todos.value = resp.items || []
-    todoTotal.value = resp.total || 0
-    // 预取发起人姓名（变量里只有 applicantId 时用 nameOf 惰性补齐）
-    preload(todos.value.map((t) => t.variables?.applicantId).filter((x) => x != null))
-  } catch {
-    todos.value = []
-    todoTotal.value = 0
-  } finally {
-    todoLoading.value = false
+// ───────────────────────────────────────────────────────────────
+// 从素材库拖入栅格（grid-layout-plus 官方 "drag from outside" 方案，
+// throttle 用自写 rAF 版以免引入 lodash-es）。
+// ───────────────────────────────────────────────────────────────
+const wrapperRef = ref<HTMLElement>()
+const gridRef = ref<any>()
+const mouseAt = { x: -1, y: -1 }
+let dropType = ''
+let dropW = 2
+let dropH = 2
+const dragItem = { x: -1, y: -1, w: 2, h: 2, i: '' }
+
+function clamp(v: number, lo: number, hi: number) { return Math.max(lo, Math.min(hi, v)) }
+function syncMouse(e: MouseEvent) { mouseAt.x = e.clientX; mouseAt.y = e.clientY }
+
+let rafId = 0
+function rafThrottle(fn: () => void) {
+  return () => { if (rafId) return; rafId = requestAnimationFrame(() => { rafId = 0; fn() }) }
+}
+function inGrid(rect: DOMRect) {
+  return mouseAt.x > rect.left && mouseAt.x < rect.right && mouseAt.y > rect.top && mouseAt.y < rect.bottom
+}
+
+function onLibDragStart(type: string) {
+  const m = CARD_MAP[type]
+  if (!m) return
+  dropType = type
+  dropW = clamp(m.defaultSize.w, m.minSize.w, Math.min(m.maxSize.w, 12))
+  dropH = clamp(m.defaultSize.h, m.minSize.h, m.maxSize.h)
+  Object.assign(dragItem, { x: -1, y: -1, w: dropW, h: dropH, i: '' })
+}
+
+const onLibDrag = rafThrottle(() => {
+  if (!dropType) return
+  const rect = wrapperRef.value?.getBoundingClientRect()
+  const grid = gridRef.value
+  if (!rect || !grid) return
+  const over = inGrid(rect)
+
+  if (over && !layout.value.find(it => it.i === DROP_ID)) {
+    layout.value.push({ i: DROP_ID, type: dropType, x: (layout.value.length * 2) % 12, y: layout.value.length + 12, w: dropW, h: dropH })
   }
-}
+  const idx = layout.value.findIndex(it => it.i === DROP_ID)
+  if (idx === -1) return
 
-// 待办审批抽屉
-const drawerVisible    = ref(false)
-const drawerInstanceId = ref<string>('')
-const drawerTaskId     = ref<string>('')
-function openDrawer(row: FlowTask) {
-  drawerInstanceId.value = row.processInstanceId
-  drawerTaskId.value     = row.id
-  drawerVisible.value    = true
-}
-async function onDrawerDone() {
-  await Promise.all([loadTodos(), loadDashboard()])
-}
+  const item = grid.getItem?.(DROP_ID)
+  if (!item) return
+  try { item.wrapper.style.display = 'none' } catch { /* ignore */ }
+  Object.assign(item.state, { top: mouseAt.y - rect.top, left: mouseAt.x - rect.left })
+  const pos = item.calcXY(mouseAt.y - rect.top, mouseAt.x - rect.left)
 
-// 行内同意/拒绝收敛到公共 composable（不预填、与 flow/Todo.vue 统一）。
-// 行内仅同意/拒绝（无转办/退回），故无需挂 UserPicker / 退回 dialog。
-const actions = useTaskActions(onDrawerDone)
-
-// ── helpers（与 flow/Todo.vue 对齐）──
-function applicantOf(row: FlowTask): string {
-  const v = row.variables || {}
-  return v.applicantUsername || (v.applicantId != null ? nameOf(v.applicantId) : '—')
-}
-function fmtTime(t?: string): string {
-  if (!t) return '—'
-  const d = dayjs(t)
-  return d.isValid() ? d.format('YYYY-MM-DD HH:mm') : t
-}
-function elapsedHours(row: FlowTask): number {
-  if (!row.createTime) return 0
-  const t = new Date(row.createTime).getTime()
-  if (isNaN(t)) return 0
-  return Math.max(0, Math.round((Date.now() - t) / 3600_000))
-}
-
-// ── 通知公告（真实 sys_notification）──
-const notices = ref<Notification[]>([])
-const NOTICE_TAG: Record<string, { label: string; type: string }> = {
-  flow:     { label: '流程', type: 'primary' },
-  announce: { label: '公告', type: 'danger' },
-  system:   { label: '系统', type: 'info' },
-  todo:     { label: '待办', type: 'warning' },
-}
-function noticeTag(t: string) { return NOTICE_TAG[t] || { label: '通知', type: 'info' } }
-function noticeTime(t: string): string {
-  const d = dayjs(t)
-  if (!d.isValid()) return t
-  if (d.isSame(dayjs(), 'day')) return `今天 ${d.format('HH:mm')}`
-  if (d.isSame(dayjs().subtract(1, 'day'), 'day')) return `昨天 ${d.format('HH:mm')}`
-  return d.format('MM-DD')
-}
-async function loadNotices() {
-  try {
-    const res = await notificationApi.list({ pageNo: 1, pageSize: 5 })
-    notices.value = res.records || []
-  } catch { /* 拦截器已 toast */ }
-}
-
-onActivated(() => {
-  loadLayout()
-  loadDashboard()
-  loadTodos()
-  loadNotices()
-  loadTrend()
+  if (over) {
+    grid.dragEvent('dragstart', DROP_ID, pos.x, pos.y, dropH, dropW)
+    dragItem.i = String(idx)
+    dragItem.x = layout.value[idx].x
+    dragItem.y = layout.value[idx].y
+  } else {
+    grid.dragEvent('dragend', DROP_ID, pos.x, pos.y, dropH, dropW)
+    layout.value = layout.value.filter(it => it.i !== DROP_ID)
+  }
 })
 
-const chartRange = ref<'7d' | '30d' | '90d'>('30d')
-const rangeDays = computed(() => chartRange.value === '7d' ? 7 : chartRange.value === '30d' ? 30 : 90)
-
-// 流程发起/完成趋势（真实 flow_event_log 按天聚合，后端已补零成连续序列）
-interface TrendPoint { date: string; started: number; completed: number }
-const trendData = ref<TrendPoint[]>([])
-async function loadTrend() {
-  try {
-    const r = await http.get<any, TrendPoint[]>('/admin/stats/trend', { params: { days: rangeDays.value } })
-    trendData.value = r || []
-  } catch { trendData.value = [] }
+function onLibDragEnd() {
+  if (!dropType) return
+  const rect = wrapperRef.value?.getBoundingClientRect()
+  const grid = gridRef.value
+  const idx = layout.value.findIndex(it => it.i === DROP_ID)
+  if (rect && grid && idx !== -1 && inGrid(rect)) {
+    grid.dragEvent('dragend', DROP_ID, dragItem.x, dragItem.y, dropH, dropW)
+    const dropped = layout.value[idx]
+    const x = dropped.x, y = dropped.y, w = dropped.w, h = dropped.h
+    const type = dropType
+    layout.value = layout.value.filter(it => it.i !== DROP_ID)
+    if (!layout.value.some(it => it.type === type)) {
+      layout.value.push({ i: type, type, x, y, w, h })
+    }
+  } else if (idx !== -1) {
+    layout.value = layout.value.filter(it => it.i !== DROP_ID)
+  }
+  dropType = ''
+  if (rafId) { cancelAnimationFrame(rafId); rafId = 0 }
 }
-watch(chartRange, loadTrend)
 
-const dates = computed(() => trendData.value.map(d => dayjs(d.date).format('MM-DD')))
-const series1 = computed(() => trendData.value.map(d => d.started))
-const series2 = computed(() => trendData.value.map(d => d.completed))
-
-const chartOption = computed(() => ({
-  tooltip: { trigger: 'axis', backgroundColor: 'rgba(15,23,42,0.95)', textStyle: { color: '#fff' } },
-  legend: { data: ['发起量', '完成量'], right: 10, top: 0, textStyle: { color: '#6b7280' } },
-  grid: { left: 30, right: 20, top: 40, bottom: 30 },
-  xAxis: {
-    type: 'category', data: dates.value,
-    axisLine: { lineStyle: { color: '#e5e7eb' } },
-    axisLabel: { color: '#9ca3af', fontSize: 11 },
-  },
-  yAxis: {
-    type: 'value',
-    axisLine: { show: false },
-    axisTick: { show: false },
-    axisLabel: { color: '#9ca3af', fontSize: 11 },
-    splitLine: { lineStyle: { color: '#f3f4f6' } },
-  },
-  series: [
-    {
-      name: '发起量', type: 'line', smooth: true, data: series1.value,
-      symbol: 'none',
-      lineStyle: { color: '#2563eb', width: 2.5 },
-      areaStyle: {
-        color: { type: 'linear', x: 0, y: 0, x2: 0, y2: 1,
-          colorStops: [{ offset: 0, color: 'rgba(37,99,235,0.25)' }, { offset: 1, color: 'rgba(37,99,235,0)' }] },
-      },
-    },
-    {
-      name: '完成量', type: 'line', smooth: true, data: series2.value,
-      symbol: 'none',
-      lineStyle: { color: '#06b6d4', width: 2.5 },
-      areaStyle: {
-        color: { type: 'linear', x: 0, y: 0, x2: 0, y2: 1,
-          colorStops: [{ offset: 0, color: 'rgba(6,182,212,0.20)' }, { offset: 1, color: 'rgba(6,182,212,0)' }] },
-      },
-    },
-  ],
-}))
-
-const todoTab = ref<'all' | 'today' | 'week' | 'overdue'>('all')
-const filteredTodos = computed(() => {
-  const list = todos.value
-  if (todoTab.value === 'today')
-    return list.filter(t => dayjs(t.createTime).isSame(dayjs(), 'day'))
-  if (todoTab.value === 'week')
-    return list.filter(t => dayjs(t.createTime).isAfter(dayjs().subtract(7, 'day')))
-  if (todoTab.value === 'overdue')
-    return list.filter(t => elapsedHours(t) > 24)
-  return list
-})
-
-function goKpi(to?: string) {
-  if (to) router.push(to)
-}
-function goNotifications() {
-  router.push('/notifications')
-}
+onMounted(() => document.addEventListener('dragover', syncMouse))
+onBeforeUnmount(() => document.removeEventListener('dragover', syncMouse))
 </script>
 
 <style scoped lang="scss">
@@ -760,9 +395,10 @@ function goNotifications() {
   }
 }
 .hero-text { position: relative; z-index: 1; }
-.hero-meta { position: relative; z-index: 1; display: flex; align-items: center; gap: $sp-5; font-size: $fs-sm; opacity: 0.9; }
+.hero-meta { position: relative; z-index: 1; display: flex; align-items: center; gap: $sp-4; font-size: $fs-sm; opacity: 0.92; flex-wrap: wrap; justify-content: flex-end; }
 .meta-item { display: flex; align-items: center; gap: $sp-2; }
-// 编辑布局按钮：半透明白底，落在 hero 渐变上仍清晰
+.greet { font-size: $fs-2xl; font-weight: 600; }
+.sub   { margin-top: $sp-2; opacity: 0.85; font-size: $fs-sm; }
 .hero-edit-btn {
   background: rgba(255, 255, 255, 0.16);
   border-color: rgba(255, 255, 255, 0.4);
@@ -771,116 +407,100 @@ function goNotifications() {
   &.el-button--primary { background: rgba(255, 255, 255, 0.92); color: var(--brand-primary); border-color: transparent; }
   &.el-button--primary:hover { background: #fff; color: var(--brand-primary); }
 }
+.hero-editing-tag {
+  display: inline-flex; align-items: center; gap: $sp-2;
+  padding: 5px $sp-3;
+  font-size: $fs-sm;
+  background: rgba(255, 255, 255, 0.18);
+  border-radius: $radius-full;
+}
 
-// 布局编辑器
-.layout-editor .oa-card-header { padding-bottom: $sp-3; }
-.le-list { list-style: none; padding: 0 $sp-3 $sp-3; margin: 0; }
-.le-item {
-  display: flex; align-items: center; gap: $sp-3;
-  padding: $sp-3 $sp-4;
-  border: 1px solid var(--border-light);
+// 门户切换器（Hero 内，半透明玻璃风以贴合渐变底）
+.portal-switch {
+  margin-top: $sp-4;
+  .ps-icon { margin-right: 4px; vertical-align: -2px; }
+  :deep(.el-radio-button__inner) {
+    background: rgba(255, 255, 255, 0.14);
+    border-color: rgba(255, 255, 255, 0.3);
+    color: #fff;
+    box-shadow: none;
+    transition: background $dur-base $ease;
+    &:hover { background: rgba(255, 255, 255, 0.26); color: #fff; }
+  }
+  :deep(.el-radio-button:first-child .el-radio-button__inner) { border-left-color: rgba(255, 255, 255, 0.3); }
+  :deep(.el-radio-button__original-radio:checked + .el-radio-button__inner) {
+    background: rgba(255, 255, 255, 0.92);
+    border-color: transparent;
+    color: var(--brand-primary);
+    box-shadow: none;
+  }
+}
+
+// 门户维度提示条
+.wb-portal-hint {
+  display: flex; align-items: center; gap: $sp-2; flex-wrap: wrap;
+  padding: $sp-2 $sp-4;
   border-radius: $radius-md;
-  margin-bottom: $sp-2;
+  font-size: $fs-sm;
+  color: var(--text-secondary);
   background: var(--bg-page);
-  transition: box-shadow $dur-fast $ease, opacity $dur-fast $ease;
-  &:last-child { margin-bottom: 0; }
-  &.le-dragging { opacity: 0.5; box-shadow: $shadow-md; }
-  &.le-hidden { opacity: 0.55; }
-}
-.le-handle {
-  display: grid; place-items: center;
-  cursor: grab;
-  color: var(--text-tertiary);
-  &:active { cursor: grabbing; }
-}
-.le-name { flex: 1; min-width: 0; font-size: $fs-sm; color: var(--text-primary); }
-.le-ctl { display: flex; align-items: center; gap: $sp-2; }
-.greet { font-size: $fs-2xl; font-weight: 600; }
-.sub   { margin-top: $sp-2; opacity: 0.85; font-size: $fs-sm; }
-
-// KPI
-.kpis { display: grid; grid-template-columns: repeat(4, 1fr); gap: $sp-4; }
-.kpi {
-  display: flex; gap: $sp-3; padding: $sp-5;
-  position: relative;
-  &::before {
-    content: ''; position: absolute; left: 0; top: 0; bottom: 0; width: 3px;
-    background: var(--accent);
-    border-radius: $radius-md 0 0 $radius-md;
+  border: 1px solid var(--border-light);
+  border-left: 3px solid var(--brand-primary);
+  strong { color: var(--text-primary); }
+  .wb-portal-hidden {
+    margin-left: auto;
+    color: var(--text-tertiary);
+    font-size: $fs-xs;
   }
 }
-.kpi-clickable {
-  cursor: pointer;
-  transition: transform $dur-base $ease, box-shadow $dur-base $ease;
-  &:hover { transform: translateY(-2px); box-shadow: $shadow-md; }
-}
-.kpi-icon {
-  width: 44px; height: 44px;
+
+// 编辑提示
+.wb-edit-hint {
+  display: flex; align-items: center; gap: $sp-2;
+  padding: $sp-3 $sp-4;
+  background: color-mix(in srgb, var(--brand-primary) 8%, transparent);
+  border: 1px dashed color-mix(in srgb, var(--brand-primary) 40%, transparent);
   border-radius: $radius-md;
-  display: grid; place-items: center;
-  background: color-mix(in srgb, var(--accent) 12%, transparent);
-  color: var(--accent);
-  flex-shrink: 0;
-}
-.kpi-body { flex: 1; min-width: 0; }
-.kpi-label { font-size: $fs-sm; color: $text-tertiary; }
-.kpi-value {
-  font-size: $fs-3xl; font-weight: 700; color: $text-primary;
-  margin-top: 2px; line-height: 1.1;
-}
-.kpi-unit { font-size: $fs-md; font-weight: 500; color: $text-secondary; margin-left: 2px; }
-.kpi-delta {
-  margin-top: $sp-2;
-  display: inline-flex; align-items: center; gap: 2px;
-  font-size: $fs-xs;
-  color: $text-tertiary;
-}
-
-// 趋势图卡（区块化后独立成行，不再与公告并排）
-.chart-card { display: flex; flex-direction: column; }
-
-// 公告
-.notice-list {
-  list-style: none; padding: 0; margin: 0;
-  li {
-    display: flex; align-items: center; gap: $sp-3;
-    padding: $sp-3 $sp-5;
-    border-bottom: 1px solid $border-light;
-    cursor: pointer;
-    transition: background $dur-fast $ease;
-    &:hover { background: $bg-hover; }
-    &:last-child { border-bottom: none; }
-  }
-  .nl-title {
-    flex: 1; min-width: 0;
-    overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-    color: $text-primary; font-size: $fs-sm;
-  }
-  .nl-time { color: $text-tertiary; font-size: $fs-xs; }
-}
-.more { color: var(--brand-primary); font-size: $fs-xs; cursor: pointer; }
-
-.notice-empty {
-  padding: $sp-6 $sp-5;
-  text-align: center;
-  color: $text-tertiary;
+  color: var(--brand-primary);
   font-size: $fs-sm;
 }
 
-// 待办
-.todo-card .oa-card-header { padding-bottom: 0; }
-.todo-tabs {
-  :deep(.el-tabs__header) { margin: 0; }
-  :deep(.el-tabs__nav-wrap)::after { display: none; }
-}
-.td-title {
-  color: $text-primary;
-  cursor: pointer;
-  &:hover { color: var(--brand-primary); text-decoration: underline; }
+// 栅格容器
+.wb-grid-wrap { position: relative; min-height: 120px; }
+.wb-grid-wrap.editing {
+  min-height: 60vh;
+  border-radius: $radius-lg;
+  background:
+    linear-gradient(var(--bg-page) 0 0) padding-box,
+    repeating-linear-gradient(45deg, transparent, transparent 10px, color-mix(in srgb, var(--brand-primary) 6%, transparent) 10px, color-mix(in srgb, var(--brand-primary) 6%, transparent) 20px);
 }
 
-// 响应式
-@media (max-width: 1280px) {
-  .kpis { grid-template-columns: repeat(2, 1fr); }
+// 拖入占位
+.wb-drop-ph {
+  height: 100%;
+  display: grid; place-items: center;
+  border: 2px dashed var(--brand-primary);
+  border-radius: $radius-lg;
+  background: color-mix(in srgb, var(--brand-primary) 10%, transparent);
+  color: var(--brand-primary);
+  font-size: $fs-sm; font-weight: 600;
 }
+
+// 空态
+.wb-empty {
+  position: absolute; inset: 0;
+  display: grid; place-items: center;
+}
+
+// grid-layout-plus 视觉打磨
+:deep(.vgl-item:not(.vgl-item--placeholder)) {
+  transition: transform $dur-base $ease, width $dur-base $ease, height $dur-base $ease;
+}
+:deep(.vgl-item--placeholder) {
+  background: var(--brand-primary);
+  opacity: 0.16;
+  border-radius: $radius-lg;
+}
+:deep(.vgl-item--resizing) { opacity: 0.85; }
+:deep(.vgl-item__resizer) { z-index: 2; }
 </style>
