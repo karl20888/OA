@@ -1427,7 +1427,7 @@ except Exception: print('no')
   _contains "$(cat $ROOT/docs/管理员手册.md)" "fieldPerm"        "管理员手册含 fieldPerm"
   _contains "$(cat $ROOT/docs/FAQ.md)" "字段 \[days\]"             "FAQ 含字段权限问答"
   _contains "$(cat $ROOT/docs/验收报告.md)" "v1.0.0"             "验收报告标 v1.0.0"
-  _contains "$(cat $ROOT/README.md)" "402/0"                    "README 已更新到 402/0"
+  _contains "$(cat $ROOT/README.md)" "408/0"                    "README 已更新到 408/0"
 
   # ─── 10. 操作审计自动留痕 ───
   echo ""
@@ -2061,6 +2061,20 @@ except Exception: pass
   _eq "$TLREL" "__smoke_inst__" "任务关联：创建带关联审批单实例并回显（item11）"
   # 清理关联任务（admin_task 无删除端点，best-effort 直清库，mysql 跳过不影响断言）
   python3 -c "import sqlite3;c=sqlite3.connect('$ROOT/oa-server/data/oa-dev.sqlite');c.execute(\"DELETE FROM admin_task WHERE instance_id='__smoke_inst__'\");c.commit()" 2>/dev/null || true
+
+  echo "── 28. P3-F 报表与人事（数据报表/考勤月报/合同提醒/员工导入）──"
+  # F1 报表数据源（item14）：人事统计含 empTotal、资产统计含 byStatus
+  _contains "$(curl -fsS "${AUTH_H[@]}" "http://127.0.0.1:$RUST_PORT/api/v1/hr/stats")" 'empTotal' "数据报表：人事统计端点含 empTotal"
+  _contains "$(curl -fsS "${AUTH_H[@]}" "http://127.0.0.1:$RUST_PORT/api/v1/asset/stats")" 'byStatus' "数据报表：资产统计端点含 byStatus 分布"
+  # F3 考勤月报（item10）：按月聚合 byStatus
+  _contains "$(curl -fsS "${AUTH_H[@]}" "http://127.0.0.1:$RUST_PORT/api/v1/hr/attendance/monthly?month=2026-06")" 'byStatus' "考勤月报：按月聚合端点可用"
+  # F2 合同到期提醒（item12）：扫描到期合同发通知，返回 notified 计数
+  _contains "$(curl -fsS -X POST "${AUTH_H[@]}" "http://127.0.0.1:$RUST_PORT/api/v1/hr/contracts/remind-expiring")" '"notified"' "合同到期提醒：端点返回 notified 计数"
+  # F2 员工批量导入（item12）：1 新 + 1 重复工号 → imported>=1 且 skipped>=1
+  IMP=$(curl -fsS -X POST "${AUTH_H[@]}" -H 'Content-Type: application/json' -d '{"rows":[{"empNo":"__SMOKE_IMP__","realName":"冒烟导入"},{"empNo":"__SMOKE_IMP__","realName":"重复跳过"}]}' "http://127.0.0.1:$RUST_PORT/api/v1/hr/employees/import")
+  _contains "$IMP" '"imported":1' "员工导入：新增 1 条"
+  _contains "$IMP" '"skipped":1' "员工导入：重复工号跳过 1 条"
+  python3 -c "import sqlite3;c=sqlite3.connect('$ROOT/oa-server/data/oa-dev.sqlite');c.execute(\"DELETE FROM hr_employee WHERE emp_no='__SMOKE_IMP__'\");c.commit()" 2>/dev/null || true
 
   echo "── 19. 通知中心 / 个人资料 / 偏好 / 改密（右上角功能补真）──"
   # 通知列表（seed + 审批通知持久化，total≥1）

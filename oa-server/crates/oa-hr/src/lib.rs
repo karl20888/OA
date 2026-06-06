@@ -31,7 +31,12 @@ pub fn hr_router(pool: DbPool) -> Router {
         )
         .route("/contracts", get(list_contracts).post(create_contract))
         .route("/contracts/expiring", get(expiring_contracts))
+        .route(
+            "/contracts/remind-expiring",
+            post(remind_expiring_contracts),
+        )
         .route("/contracts/stats", get(contract_stats))
+        .route("/employees/import", post(import_employees))
         .route("/contracts/:id/renew", post(renew_contract))
         .route(
             "/contracts/:id",
@@ -263,6 +268,73 @@ async fn create_employee(
     Ok(ApiResponse::ok(serde_json::json!({ "id": id })))
 }
 
+#[derive(Debug, Deserialize)]
+pub struct EmployeeImportReq {
+    pub rows: Vec<EmployeeReq>,
+}
+
+/// 员工档案批量导入（P3-F2 / item12）：前端解析 CSV/Excel 为 JSON 行后提交，
+/// 后端逐行落库；工号为空或已存在则跳过（幂等，可重复导入不重复建档）。
+async fn import_employees(
+    State(st): State<HrState>,
+    u: AuthUser,
+    Json(req): Json<EmployeeImportReq>,
+) -> AppResult<ApiResponse<serde_json::Value>> {
+    oa_org::ensure_perm(&st.pool, u.user_id, "hr.employee.create").await?;
+    let mut imported = 0i64;
+    let mut skipped = 0i64;
+    for r in &req.rows {
+        if r.emp_no.trim().is_empty() || r.real_name.trim().is_empty() {
+            skipped += 1;
+            continue;
+        }
+        let exists: i64 = sqlx::query_scalar(
+            "SELECT COUNT(*) FROM hr_employee WHERE emp_no = ? AND deleted_at IS NULL",
+        )
+        .bind(&r.emp_no)
+        .fetch_one(&st.pool)
+        .await?;
+        if exists > 0 {
+            skipped += 1;
+            continue;
+        }
+        sqlx::query(
+            "INSERT INTO hr_employee
+                (user_id, emp_no, real_name, gender, id_card, birth_date, phone, email,
+                 education, school, major, dept_id, dept_name, position, hire_date, regular_date,
+                 status, emergency_contact, address, remark, created_by, updated_by)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'active', ?, ?, ?, ?, ?)",
+        )
+        .bind(r.user_id)
+        .bind(&r.emp_no)
+        .bind(&r.real_name)
+        .bind(r.gender.unwrap_or(0))
+        .bind(&r.id_card)
+        .bind(&r.birth_date)
+        .bind(&r.phone)
+        .bind(&r.email)
+        .bind(&r.education)
+        .bind(&r.school)
+        .bind(&r.major)
+        .bind(r.dept_id)
+        .bind(&r.dept_name)
+        .bind(&r.position)
+        .bind(&r.hire_date)
+        .bind(&r.regular_date)
+        .bind(&r.emergency_contact)
+        .bind(&r.address)
+        .bind(&r.remark)
+        .bind(u.user_id)
+        .bind(u.user_id)
+        .execute(&st.pool)
+        .await?;
+        imported += 1;
+    }
+    Ok(ApiResponse::ok(
+        serde_json::json!({ "imported": imported, "skipped": skipped }),
+    ))
+}
+
 async fn update_employee(
     State(st): State<HrState>,
     u: AuthUser,
@@ -404,6 +476,61 @@ async fn expiring_contracts(
     .fetch_all(&st.pool)
     .await?;
     Ok(ApiResponse::ok(rows))
+}
+
+/// 合同到期提醒（P3-F2 / item12）：扫描 90 天内到期的在期合同，给关联员工的登录账号
+/// 发站内通知（按 合同+员工 去重，避免重复提醒刷屏）。返回本次新发提醒数。
+async fn remind_expiring_contracts(
+    State(st): State<HrState>,
+    u: AuthUser,
+) -> AppResult<ApiResponse<serde_json::Value>> {
+    oa_org::ensure_perm(&st.pool, u.user_id, "hr.contract.view").await?;
+    // 关联 hr_employee 取员工登录账号 user_id（无账号者跳过，无法定向通知）。
+    let rows: Vec<(
+        i64,
+        Option<i64>,
+        Option<String>,
+        Option<String>,
+        Option<String>,
+    )> = sqlx::query_as(&format!(
+        "SELECT c.id, e.user_id, c.emp_name, c.contract_no, c.end_date
+             FROM hr_contract c LEFT JOIN hr_employee e ON c.employee_id = e.id
+             WHERE c.status = 'active' AND c.end_date IS NOT NULL
+               AND c.end_date <= {d_today_p90} AND c.end_date >= {today}",
+        d_today_p90 = oa_infra::dialect::today_days(90),
+        today = oa_infra::dialect::TODAY
+    ))
+    .fetch_all(&st.pool)
+    .await?;
+    let mut notified = 0i64;
+    for (cid, uid, emp_name, contract_no, end_date) in rows {
+        let Some(uid) = uid else { continue };
+        let dedup = format!("contract-expire:{cid}");
+        let title = format!(
+            "劳动合同即将到期：{}",
+            emp_name.as_deref().unwrap_or("员工")
+        );
+        let content = format!(
+            "合同编号 {} 将于 {} 到期，请及时办理续签。",
+            contract_no.as_deref().unwrap_or("-"),
+            end_date.as_deref().unwrap_or("-")
+        );
+        let r = sqlx::query(&format!(
+            "{ii} sys_notification (user_id, type, title, content, link, is_read, dedup_key)
+             VALUES (?, 'hr', ?, ?, '/hr/employees', 0, ?)",
+            ii = oa_infra::dialect::INSERT_OR_IGNORE_INTO
+        ))
+        .bind(uid)
+        .bind(&title)
+        .bind(&content)
+        .bind(&dedup)
+        .execute(&st.pool)
+        .await?;
+        if r.rows_affected() > 0 {
+            notified += 1;
+        }
+    }
+    Ok(ApiResponse::ok(serde_json::json!({ "notified": notified })))
 }
 
 async fn create_contract(

@@ -115,6 +115,14 @@ export const hrApi = {
   expiringContracts() {
     return http.get<any, Contract[]>('/hr/contracts/expiring')
   },
+  // 合同到期提醒（P3-F2 / item12）：给关联员工账号发站内通知
+  remindExpiring() {
+    return http.post<any, { notified: number }>('/hr/contracts/remind-expiring')
+  },
+  // 员工批量导入（P3-F2 / item12）：前端解析 CSV 为行后提交
+  importEmployees(rows: Partial<Employee>[]) {
+    return http.post<any, { imported: number; skipped: number }>('/hr/employees/import', { rows })
+  },
   createContract(req: Partial<Contract>) {
     return http.post<any, { id: number }>('/hr/contracts', req)
   },

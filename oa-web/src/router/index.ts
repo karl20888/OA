@@ -64,6 +64,7 @@ const routes: RouteRecordRaw[] = [
       { path: 'doc/knowledge',       meta: { title: '知识库',     icon: 'Reading' },        component: () => import('@/pages/doc/Knowledge.vue') },
 
       { path: 'office',              meta: { title: '行政办公',   icon: 'Calendar' },       component: () => import('@/pages/office/Office.vue') },
+      { path: 'report/dashboard',    meta: { title: '数据报表',   icon: 'TrendCharts' },    component: () => import('@/pages/report/Reports.vue') },
 
       { path: 'integ',               meta: { title: '集成对接',   icon: 'Connection' },     component: () => import('@/pages/integ/Integration.vue') },
 

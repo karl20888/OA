@@ -95,6 +95,12 @@ export const menus: MenuItem[] = [
     perm: 'office.meeting.write',
   },
   {
+    path: '/report/dashboard',
+    title: '数据报表',
+    icon: 'TrendCharts',
+    perm: 'hr.employee.update',
+  },
+  {
     path: '/integ',
     title: '集成对接',
     icon: 'Connection',

@@ -75,6 +75,26 @@
       >
         新增员工
       </el-button>
+      <!-- 批量导入/导出（P3-F2 / item12）-->
+      <el-button
+        :icon="Upload"
+        @click="triggerImport"
+      >
+        导入
+      </el-button>
+      <el-button
+        :icon="Download"
+        @click="exportCsv"
+      >
+        导出
+      </el-button>
+      <input
+        ref="fileInput"
+        type="file"
+        accept=".csv,text/csv"
+        style="display: none"
+        @change="onImportFile"
+      >
     </el-card>
 
     <el-card shadow="never">
@@ -625,7 +645,7 @@
 <script setup lang="ts">
 import { ref, reactive, onMounted, computed } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { Plus } from '@element-plus/icons-vue'
+import { Plus, Upload, Download } from '@element-plus/icons-vue'
 import { hrApi, EMP_STATUS, CONTRACT_TYPE, type Employee, type Contract } from '@/api/hr'
 
 const loading = ref(false)
@@ -652,6 +672,58 @@ async function load() {
     stats.value = await hrApi.stats()
     expiring.value = await hrApi.expiringContracts().catch(() => [])
   } catch (e) { /* */ } finally { loading.value = false }
+}
+
+// ── 批量导入 / 导出（P3-F2 / item12）──
+// 导出：当前列表生成 CSV（带 BOM 防 Excel 中文乱码）。
+const EXPORT_COLS: { key: keyof Employee; label: string }[] = [
+  { key: 'empNo', label: '工号' }, { key: 'realName', label: '姓名' },
+  { key: 'phone', label: '手机' }, { key: 'email', label: '邮箱' },
+  { key: 'deptName', label: '部门' }, { key: 'position', label: '岗位' },
+  { key: 'hireDate', label: '入职日期' },
+]
+function csvCell(v: unknown): string {
+  const s = String(v ?? '')
+  return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s
+}
+function exportCsv() {
+  const header = EXPORT_COLS.map(c => c.label).join(',')
+  const lines = rows.value.map(r => EXPORT_COLS.map(c => csvCell((r as any)[c.key])).join(','))
+  const csv = '﻿' + [header, ...lines].join('\n')
+  const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }))
+  const a = document.createElement('a')
+  a.href = url
+  a.download = `员工档案_${new Date().toISOString().slice(0, 10)}.csv`
+  a.click()
+  URL.revokeObjectURL(url)
+}
+// 导入：前端解析 CSV（首行表头按上面的中文列名映射回字段），逐行提交后端批量建档。
+const fileInput = ref<HTMLInputElement>()
+function triggerImport() { fileInput.value?.click() }
+async function onImportFile(e: Event) {
+  const file = (e.target as HTMLInputElement).files?.[0]
+  if (!file) return
+  const text = await file.text()
+  ;(e.target as HTMLInputElement).value = '' // 允许重复选同文件
+  const lines = text.replace(/\r/g, '').split('\n').filter(l => l.trim())
+  if (lines.length < 2) { ElMessage.warning('CSV 为空或缺少数据行'); return }
+  const headers = lines[0].split(',').map(h => h.trim())
+  const labelToKey = new Map(EXPORT_COLS.map(c => [c.label, c.key]))
+  const parsed: Partial<Employee>[] = lines.slice(1).map(line => {
+    const cells = line.split(',')
+    const row: any = {}
+    headers.forEach((h, i) => {
+      const key = labelToKey.get(h)
+      if (key) row[key] = (cells[i] ?? '').trim()
+    })
+    return row
+  }).filter(r => r.empNo && r.realName)
+  if (!parsed.length) { ElMessage.warning('未解析到有效行（需含工号/姓名列）'); return }
+  try {
+    const r = await hrApi.importEmployees(parsed)
+    ElMessage.success(`导入完成：新增 ${r.imported}，跳过 ${r.skipped}`)
+    load()
+  } catch (err) { /* 拦截器提示 */ }
 }
 function resetQuery() { query.keyword = ''; query.status = ''; query.pageNo = 1; load() }
 
