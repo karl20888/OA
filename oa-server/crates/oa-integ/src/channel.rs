@@ -9,7 +9,7 @@
 use async_trait::async_trait;
 use oa_common::{AppError, AppResult};
 use oa_infra::config::{ChannelCreds, NotifyConfig};
-use oa_infra::DbPool;
+use oa_infra::{DbPool, Notifier};
 
 /// 一条通知的载荷。target 语义随渠道而定：inapp=用户 id；email=邮箱；sms=手机号；wecom/dingtalk=用户标识。
 pub struct NotifyMsg<'a> {
@@ -25,7 +25,10 @@ pub trait NotifyChannel: Send + Sync {
 }
 
 /// 站内信渠道（默认，自包含）：target 为用户 id，真实写 sys_notification。
-pub struct InAppChannel;
+/// 持有 `Notifier`，写库成功后推送实时事件，驱动该用户 SSE 角标即时刷新。
+pub struct InAppChannel {
+    notifier: Notifier,
+}
 
 #[async_trait]
 impl NotifyChannel for InAppChannel {
@@ -45,6 +48,8 @@ impl NotifyChannel for InAppChannel {
         .bind(msg.content)
         .execute(pool)
         .await?;
+        // 写库成功后实时推送：让该用户的 SSE 连接立即重算未读角标
+        self.notifier.notify_user(uid);
         Ok("sent".into())
     }
 }
@@ -103,9 +108,9 @@ pub struct NotifyDispatcher {
 }
 
 impl NotifyDispatcher {
-    pub fn from_config(cfg: &NotifyConfig) -> Self {
+    pub fn from_config(cfg: &NotifyConfig, notifier: Notifier) -> Self {
         Self {
-            inapp: InAppChannel,
+            inapp: InAppChannel { notifier },
             email: ExternalChannel {
                 kind: "email",
                 creds: cfg.smtp.clone(),

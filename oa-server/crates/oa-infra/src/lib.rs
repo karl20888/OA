@@ -1,10 +1,12 @@
 pub mod config;
 pub mod db;
 pub mod dialect;
+pub mod notifier;
 pub mod weather;
 
 pub use config::{AppConfig, ChannelCreds, EsignConfig, NotifyConfig, StorageConfig};
 pub use db::{init_pool, migrate, DbPool, DbTx};
+pub use notifier::Notifier;
 pub use weather::{WeatherClient, WeatherData};
 
 /// 插入一行并取回新生成的自增主键 `id`,屏蔽 SQLite/MySQL 的方言差异。

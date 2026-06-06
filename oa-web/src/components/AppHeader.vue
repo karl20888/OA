@@ -262,6 +262,7 @@ function toggleFullscreen() {
 const unreadCount = ref(0)
 const notifies = ref<Notification[]>([])
 let timer: number | undefined
+let es: EventSource | undefined
 
 const ICON_MAP: Record<string, any> = {
   flow: markRaw(ChatLineSquare),
@@ -280,6 +281,18 @@ async function loadUnreadCount() {
     const { count } = await notificationApi.unreadCount()
     unreadCount.value = count
   } catch { /* silent：轮询失败不打扰 */ }
+}
+
+// SSE 实时未读推送：连上即收首帧当前未读数，之后本人一有新通知后端就推。
+// EventSource 自带断线重连；连不上（代理不透传 SSE 等）时由 onMounted 的慢回退轮询兜底。
+function connectStream() {
+  if (typeof EventSource === 'undefined') return
+  try {
+    es = new EventSource(notificationApi.streamUrl())
+    es.addEventListener('unread', (e) => {
+      try { unreadCount.value = JSON.parse((e as MessageEvent).data).count } catch { /* 忽略坏帧 */ }
+    })
+  } catch { /* 不支持/构造失败 → 仅靠慢回退轮询 */ }
 }
 
 async function onPopShow() {
@@ -350,14 +363,16 @@ function locateCity() {
 }
 
 onMounted(() => {
-  loadUnreadCount()
-  timer = window.setInterval(loadUnreadCount, 60_000)  // 60s 轮询未读数
+  loadUnreadCount()        // 立即拉一次，保证瞬时有值（SSE 首帧也会推）
+  connectStream()          // SSE 实时推送（取代原 60s 轮询）
+  timer = window.setInterval(loadUnreadCount, 5 * 60_000)  // 5min 慢回退兜底（SSE 异常/代理不透传时）
   loadWeather()
   wxTimer = window.setInterval(loadWeather, 30 * 60_000)  // 30min 刷新天气
 })
 onBeforeUnmount(() => {
   if (timer) clearInterval(timer)
   if (wxTimer) clearInterval(wxTimer)
+  es?.close()
 })
 
 async function onUserCommand(cmd: string) {

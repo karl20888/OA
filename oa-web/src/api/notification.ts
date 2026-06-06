@@ -30,6 +30,12 @@ export const notificationApi = {
   unreadCount() {
     return http.get<any, { count: number }>('/system/notifications/unread-count', { silent: true })
   },
+  // SSE 实时未读推送端点。EventSource 不能带 Authorization 头，故用 ?token= 鉴权（与大屏 stats 同）。
+  // 返回完整 URL（含 /api/v1 前缀，绕过 axios），由 EventSource 直连、经 Vite/Nginx 反代到后端。
+  streamUrl() {
+    const token = localStorage.getItem('oa.token') || ''
+    return `/api/v1/system/notifications/stream?token=${encodeURIComponent(token)}`
+  },
   markRead(id: string) {
     return http.post<any, { ok: boolean }>(`/system/notifications/${id}/read`)
   },

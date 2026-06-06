@@ -38,8 +38,14 @@ pub fn build_app(cfg: &AppConfig, pool: DbPool) -> Router {
     let org_svc = OrgService::new(pool.clone());
     let flow_cli = FlowClient::new(cfg.flow.base_url.clone(), cfg.flow.service_token.clone());
     let weather_cli = oa_infra::WeatherClient::new(&cfg.weather);
+    // 站内通知实时推送总线：站内信写库后 publish，SSE 端点 subscribe，驱动角标即时刷新。
+    // 同一实例须共享：dispatcher（integ 路径）与 NotificationService（service 路径）都持它。
+    let notifier = oa_infra::Notifier::new();
     // 通知渠道分发器（NotifyChannel 适配器）：据 [notify] 配置构造一次共享给 integ（及后续 reminder）
-    let notify_dispatcher = Arc::new(oa_integ::NotifyDispatcher::from_config(&cfg.notify));
+    let notify_dispatcher = Arc::new(oa_integ::NotifyDispatcher::from_config(
+        &cfg.notify,
+        notifier.clone(),
+    ));
     // 电子签章 provider（诺慧签等）：据 [esign] 配置构造
     let esign_provider = oa_integ::build_esign_provider(&cfg.esign);
 
@@ -49,8 +55,8 @@ pub fn build_app(cfg: &AppConfig, pool: DbPool) -> Router {
         .install_recorder()
         .expect("安装 Prometheus recorder 失败");
 
-    // 后台 Outbox 消费器：把 flow_outbox 归档到 flow_event_log
-    outbox_consumer::spawn(pool.clone());
+    // 后台 Outbox 消费器：把 flow_outbox 归档到 flow_event_log；写流程站内信后经 notifier 推 SSE
+    outbox_consumer::spawn(pool.clone(), notifier.clone());
 
     // 写操作受审计中间件保护（自动落 sys_log_op）
     // /system/* 含字典 / 参数 / 日志 CRUD + 健康端点（健康端点为 GET，审计中间件自动跳过）。
@@ -61,7 +67,10 @@ pub fn build_app(cfg: &AppConfig, pool: DbPool) -> Router {
         // 用户通知中心（站内信）：列表 / 未读数 / 标记已读，仅登录即可（限本人）
         .nest(
             "/system/notifications",
-            oa_system::notification_router(oa_system::NotificationService::new(pool.clone())),
+            oa_system::notification_router(oa_system::NotificationService::new(
+                pool.clone(),
+                notifier.clone(),
+            )),
         )
         .layer(axum::middleware::from_fn_with_state(
             AuditState { pool: pool.clone() },

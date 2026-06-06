@@ -1,6 +1,7 @@
 //! 通知中心业务层
 use oa_common::{AppError, AppResult, PageResult};
-use oa_infra::DbPool;
+use oa_infra::{DbPool, Notifier};
+use tokio::sync::broadcast;
 
 use crate::notify::dto::{NotificationDTO, NotificationListQuery};
 use crate::notify::repo;
@@ -8,11 +9,17 @@ use crate::notify::repo;
 #[derive(Clone)]
 pub struct NotificationService {
     pool: DbPool,
+    notifier: Notifier,
 }
 
 impl NotificationService {
-    pub fn new(pool: DbPool) -> Self {
-        Self { pool }
+    pub fn new(pool: DbPool, notifier: Notifier) -> Self {
+        Self { pool, notifier }
+    }
+
+    /// 订阅实时推送总线（每个 SSE 连接一个接收端）。载荷为「有新通知的用户 id」。
+    pub fn subscribe(&self) -> broadcast::Receiver<i64> {
+        self.notifier.subscribe()
     }
 
     /// 可复用通知发送助手：业务流程任意位置（持有 pool）即可产生真实站内通知。
@@ -25,7 +32,10 @@ impl NotificationService {
         content: Option<&str>,
         link: Option<&str>,
     ) -> AppResult<i64> {
-        repo::insert(&self.pool, user_id, type_, title, content, link).await
+        let id = repo::insert(&self.pool, user_id, type_, title, content, link).await?;
+        // 写库成功后实时推送：让该用户的 SSE 连接立即重算未读角标
+        self.notifier.notify_user(user_id);
+        Ok(id)
     }
 
     pub async fn list(

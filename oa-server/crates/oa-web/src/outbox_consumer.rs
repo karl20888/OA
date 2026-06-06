@@ -4,16 +4,16 @@
 //! 这是 W6 业务回写的统一入口：业务模块订阅 flow_event_log（轮询 / 触发器 / 推送）
 //! 即可按 instance_id / business_key 落业务回写。
 use chrono::Utc;
-use oa_infra::DbPool;
+use oa_infra::{DbPool, Notifier};
 use serde_json::Value;
 use std::time::Duration;
 
-pub fn spawn(pool: DbPool) {
+pub fn spawn(pool: DbPool, notifier: Notifier) {
     tokio::spawn(async move {
         // 初次延迟 3 秒，让 Java 端先把 outbox 推一波
         tokio::time::sleep(Duration::from_secs(3)).await;
         loop {
-            if let Err(e) = consume_once(&pool).await {
+            if let Err(e) = consume_once(&pool, &notifier).await {
                 tracing::warn!("[outbox-consumer] tick 失败: {e:?}");
             }
             tokio::time::sleep(Duration::from_secs(2)).await;
@@ -24,7 +24,7 @@ pub fn spawn(pool: DbPool) {
 /// 单条消费失败的死信阈值：retries 达到此值后置 status=2，不再阻塞队列。
 const MAX_RETRIES: i64 = 5;
 
-async fn consume_once(pool: &DbPool) -> sqlx::Result<()> {
+async fn consume_once(pool: &DbPool, notifier: &Notifier) -> sqlx::Result<()> {
     // 一次最多吃 100 条，按 id 升序
     let pending: Vec<(i64, String, String)> = sqlx::query_as(
         "SELECT id, routing_key, payload FROM flow_outbox
@@ -43,7 +43,7 @@ async fn consume_once(pool: &DbPool) -> sqlx::Result<()> {
     let now = Utc::now().to_rfc3339();
     for (id, rk, payload_str) in pending {
         // 逐行隔离：单条失败只影响自己，不让一条「毒丸」回滚整批、永久堵住后续正常事件。
-        match process_one(pool, id, &rk, &payload_str, &now).await {
+        match process_one(pool, id, &rk, &payload_str, &now, notifier).await {
             Ok(()) => consumed += 1,
             Err(e) => {
                 let msg: String = format!("{e:?}").chars().take(500).collect();
@@ -84,6 +84,7 @@ async fn process_one(
     rk: &str,
     payload_str: &str,
     now: &str,
+    notifier: &Notifier,
 ) -> sqlx::Result<()> {
     let v: Value = serde_json::from_str(payload_str).unwrap_or(Value::Null);
     let proc_key = v
@@ -127,8 +128,8 @@ async fn process_one(
     .execute(&mut *tx)
     .await?;
 
-    // 业务路由分发：在同一事务中按 process_key 写业务表
-    dispatch_business(
+    // 业务路由分发：在同一事务中按 process_key 写业务表 + 站内通知，返回真正收到新通知的用户 id。
+    let notified = dispatch_business(
         &mut tx,
         rk,
         proc_key.as_deref(),
@@ -139,6 +140,11 @@ async fn process_one(
     .await?;
 
     tx.commit().await?;
+
+    // 提交后再推送实时事件：保证订阅端重算未读数时新行已落库（提交前推会数不到）。
+    for uid in notified {
+        notifier.notify_user(uid);
+    }
 
     tracing::info!(outbox_id = id, routing = %rk, proc = ?proc_key, biz = ?biz_key,
         "[outbox-consumer] archived → flow_event_log");
@@ -154,7 +160,10 @@ async fn dispatch_business<'e>(
     business_key: Option<&str>,
     instance_id: Option<&str>,
     payload: &Value,
-) -> sqlx::Result<()> {
+) -> sqlx::Result<Vec<i64>> {
+    // 收集本次真正写入新站内信的收件人 user_id（INSERT OR IGNORE 命中去重则不计），
+    // 供 process_one 在事务提交后触发 SSE 实时推送（铃铛角标即时刷新）。
+    let mut notified: Vec<i64> = Vec::new();
     // 申请人「已提交」通知（item3 通知闭环）：flow.started 携带 applicantId/processKey。
     if routing_key == "flow.started" {
         let pk = payload
@@ -166,7 +175,7 @@ async fn dispatch_business<'e>(
         if let (Some(uid), Some(iid)) = (applicant, inst) {
             let title = format!("您的{}申请已提交", pk_label(pk));
             let dedup = format!("started:{iid}:{uid}");
-            sqlx::query(&format!(
+            let r = sqlx::query(&format!(
                 "{ii} sys_notification (user_id, type, title, content, link, is_read, dedup_key)
                  VALUES (?, 'flow', ?, NULL, '/flow/started', 0, ?)",
                 ii = oa_infra::dialect::INSERT_OR_IGNORE_INTO
@@ -176,8 +185,11 @@ async fn dispatch_business<'e>(
             .bind(&dedup)
             .execute(&mut **tx)
             .await?;
+            if r.rows_affected() > 0 {
+                notified.push(uid);
+            }
         }
-        return Ok(());
+        return Ok(notified);
     }
     // 待审批通知（item3 通知闭环）：flow.task.created 携带下一审批人 assignee（数字 user_id 字符串）
     // 及候选人 candidateUsers。dedup_key=task:{taskId}:{uid} 保证「至少一次」投递不重复。
@@ -215,7 +227,7 @@ async fn dispatch_business<'e>(
                 continue; // 跳过申请人自审（candidate.user(applicantId) 类配置）
             }
             let dedup = format!("task:{task_id}:{uid}");
-            sqlx::query(&format!(
+            let r = sqlx::query(&format!(
                 "{ii} sys_notification (user_id, type, title, content, link, is_read, dedup_key)
                  VALUES (?, 'flow', ?, ?, '/flow/todo', 0, ?)",
                 ii = oa_infra::dialect::INSERT_OR_IGNORE_INTO
@@ -226,8 +238,11 @@ async fn dispatch_business<'e>(
             .bind(&dedup)
             .execute(&mut **tx)
             .await?;
+            if r.rows_affected() > 0 {
+                notified.push(uid);
+            }
         }
-        return Ok(());
+        return Ok(notified);
     }
     // 节点办结抄送(方案A)：flow.task.completed 携带该节点 oa:cc 解析出的被抄送人列表，
     // 逐条写 flow_cc（去重沿用 spec#1 写法）。与 flow.approved 业务回写互斥（不同 routing_key）。
@@ -287,7 +302,7 @@ async fn dispatch_business<'e>(
                     // 抄送也写一条站内信，让铃铛（查 sys_notification）即时亮起（item3 闭环）。
                     let cc_title = format!("{}抄送给您", title.unwrap_or("流程"));
                     let cc_dedup = format!("cc:{iid}:{cc}");
-                    sqlx::query(&format!(
+                    let r = sqlx::query(&format!(
                         "{ii} sys_notification (user_id, type, title, content, link, is_read, dedup_key)
                          VALUES (?, 'flow', ?, NULL, '/flow/cc', 0, ?)",
                         ii = oa_infra::dialect::INSERT_OR_IGNORE_INTO
@@ -297,6 +312,9 @@ async fn dispatch_business<'e>(
                     .bind(&cc_dedup)
                     .execute(&mut **tx)
                     .await?;
+                    if r.rows_affected() > 0 {
+                        notified.push(cc);
+                    }
                 }
                 tracing::info!(
                     instance = iid,
@@ -304,18 +322,18 @@ async fn dispatch_business<'e>(
                 );
             }
         }
-        return Ok(());
+        return Ok(notified);
     }
     if routing_key != "flow.approved" {
-        return Ok(());
+        return Ok(notified);
     }
     let pk = match process_key {
         Some(s) => s,
-        None => return Ok(()),
+        None => return Ok(notified),
     };
     let iid = match instance_id {
         Some(s) => s,
-        None => return Ok(()),
+        None => return Ok(notified),
     };
 
     let vars = payload
@@ -441,7 +459,7 @@ async fn dispatch_business<'e>(
         let title = format!("您的{}申请已{}", pk_label(pk), verb);
         let content = business_key.map(|b| format!("业务单号：{b}"));
         let dedup = format!("approved:{iid}:{uid}");
-        sqlx::query(&format!(
+        let r = sqlx::query(&format!(
             "{ii} sys_notification (user_id, type, title, content, link, is_read, dedup_key)
              VALUES (?, 'flow', ?, ?, '/flow/my-records', 0, ?)",
             ii = oa_infra::dialect::INSERT_OR_IGNORE_INTO
@@ -452,8 +470,11 @@ async fn dispatch_business<'e>(
         .bind(&dedup)
         .execute(&mut **tx)
         .await?;
+        if r.rows_affected() > 0 {
+            notified.push(uid);
+        }
     }
-    Ok(())
+    Ok(notified)
 }
 
 /// process_key → 中文流程名（用于通知标题）。未知 key 回退为「事项」。
