@@ -9,6 +9,7 @@ oa-infra    = { workspace = true }
 oa-auth     = { workspace = true }
 oa-org      = { workspace = true }
 axum        = { workspace = true }
+futures     = { workspace = true }
 tower       = { workspace = true }
 serde       = { workspace = true }
 serde_json  = { workspace = true }

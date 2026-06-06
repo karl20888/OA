@@ -85,6 +85,7 @@ export const menus: MenuItem[] = [
     icon: 'Tickets',
     children: [
       { path: '/doc/documents', title: '发文/收文', icon: 'Tickets', perm: 'doc.outgoing.write' },
+      { path: '/doc/knowledge', title: '知识库',   icon: 'Reading' },
     ],
   },
   {

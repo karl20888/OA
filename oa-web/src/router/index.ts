@@ -61,6 +61,7 @@ const routes: RouteRecordRaw[] = [
       { path: 'hr/employees',        meta: { title: '员工档案',   icon: 'User' },           component: () => import('@/pages/hr/Employees.vue') },
 
       { path: 'doc/documents',       meta: { title: '公文管理',   icon: 'Tickets' },        component: () => import('@/pages/doc/Documents.vue') },
+      { path: 'doc/knowledge',       meta: { title: '知识库',     icon: 'Reading' },        component: () => import('@/pages/doc/Knowledge.vue') },
 
       { path: 'office',              meta: { title: '行政办公',   icon: 'Calendar' },       component: () => import('@/pages/office/Office.vue') },
 
