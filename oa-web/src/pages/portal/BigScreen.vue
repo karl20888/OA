@@ -3,7 +3,7 @@
     <!-- 标题栏 -->
     <header class="bs-header">
       <div class="logo">
-        天行 OA · 流程数据大屏
+        {{ app.appName }} · 流程数据大屏
       </div>
       <div class="meta">
         <span class="clock">{{ clock }}</span>
@@ -121,6 +121,9 @@ import { BarChart, PieChart, LineChart } from 'echarts/charts'
 import { TitleComponent, TooltipComponent, GridComponent, LegendComponent } from 'echarts/components'
 import VChart from 'vue-echarts'
 import http from '@/api/client'
+import { useAppStore } from '@/stores/app'
+
+const app = useAppStore()
 
 use([CanvasRenderer, BarChart, PieChart, LineChart, TitleComponent, TooltipComponent, GridComponent, LegendComponent])
 

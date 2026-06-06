@@ -189,7 +189,7 @@ const attendanceOption = computed(() => ({
 const attMonth = ref('')
 async function loadMonthly() {
   if (!attMonth.value) return
-  const r = await hrApi.monthlyAttendance(attMonth.value)
+  const r = await hrApi.attendanceMonthly(attMonth.value)
   attRows.value = r.byStatus || []
 }
 

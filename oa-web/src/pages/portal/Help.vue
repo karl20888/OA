@@ -5,7 +5,7 @@
         使用手册
       </h2>
       <p class="page-subtitle">
-        天行 OA 全功能操作指南 · v0.6 · 按需求十大模块逐条覆盖（菜单位置 + 操作步骤 + 截图）
+        {{ app.appName }} 全功能操作指南 · v0.6 · 按需求十大模块逐条覆盖（菜单位置 + 操作步骤 + 截图）
       </p>
     </header>
 
@@ -124,6 +124,10 @@
 </template>
 
 <script setup lang="ts">
+import { useAppStore } from '@/stores/app'
+
+const app = useAppStore()
+
 interface Doc {
   id: string
   title: string
