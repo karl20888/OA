@@ -1427,7 +1427,7 @@ except Exception: print('no')
   _contains "$(cat $ROOT/docs/管理员手册.md)" "fieldPerm"        "管理员手册含 fieldPerm"
   _contains "$(cat $ROOT/docs/FAQ.md)" "字段 \[days\]"             "FAQ 含字段权限问答"
   _contains "$(cat $ROOT/docs/验收报告.md)" "v1.0.0"             "验收报告标 v1.0.0"
-  _contains "$(cat $ROOT/README.md)" "381/0"                    "README 已更新到 381/0"
+  _contains "$(cat $ROOT/README.md)" "392/0"                    "README 已更新到 392/0"
 
   # ─── 10. 操作审计自动留痕 ───
   echo ""
@@ -2001,6 +2001,33 @@ except Exception: pass
   curl -fsS -X DELETE "${AUTH_H[@]}" "http://127.0.0.1:$RUST_PORT/api/v1/files/$BID" >/dev/null 2>&1 || true
   [ -n "$SID" ] && curl -fsS -X DELETE "${AUTH_H[@]}" "http://127.0.0.1:$RUST_PORT/api/v1/files/$SID" >/dev/null 2>&1 || true
   rm -f "$BIMG" "$SMF"
+
+  echo "── 25. 知识库 + 公告互动（知识库 item3 / 公告评论·点赞·阅读 item2，P3 第一批）──"
+  # 知识库：分类 + 文档（建→列→详情；幂等：末尾清理，本地重跑不累积）
+  KC=$(curl -fsS -X POST "${AUTH_H[@]}" -H 'Content-Type: application/json' -d '{"name":"冒烟分类"}' "http://127.0.0.1:$RUST_PORT/api/v1/system/kb/categories")
+  KCID=$(echo "$KC" | python3 -c 'import sys,json;print(json.load(sys.stdin)["data"]["id"])' 2>/dev/null)
+  if [[ -n "$KCID" ]]; then _pass "知识库：建分类返回 id=$KCID"; else _fail "知识库建分类异常：$KC"; fi
+  _contains "$(curl -fsS "${AUTH_H[@]}" "http://127.0.0.1:$RUST_PORT/api/v1/system/kb/categories")" '规章制度' "知识库：分类列表含 seed 分类"
+  KD=$(curl -fsS -X POST "${AUTH_H[@]}" -H 'Content-Type: application/json' -d "{\"title\":\"冒烟文档\",\"categoryId\":$KCID,\"visibleScope\":\"5\",\"downloadPerm\":\"all\"}" "http://127.0.0.1:$RUST_PORT/api/v1/system/kb/documents")
+  KDID=$(echo "$KD" | python3 -c 'import sys,json;print(json.load(sys.stdin)["data"]["id"])' 2>/dev/null)
+  if [[ -n "$KDID" ]]; then _pass "知识库：建文档返回 id=$KDID"; else _fail "知识库建文档异常：$KD"; fi
+  _contains "$(curl -fsS "${AUTH_H[@]}" "http://127.0.0.1:$RUST_PORT/api/v1/system/kb/documents")" '冒烟文档' "知识库：文档列表含上传项"
+  _contains "$(curl -fsS "${AUTH_H[@]}" "http://127.0.0.1:$RUST_PORT/api/v1/system/kb/documents/$KDID")" '冒烟文档' "知识库：文档详情返回 title"
+  # 公告：发布 → 阅读计数 → 点赞 → 评论
+  AN=$(curl -fsS -X POST "${AUTH_H[@]}" -H 'Content-Type: application/json' -d '{"title":"冒烟公告","content":"正文内容","visibleScope":"5"}' "http://127.0.0.1:$RUST_PORT/api/v1/system/announcements")
+  ANID=$(echo "$AN" | python3 -c 'import sys,json;print(json.load(sys.stdin)["data"]["id"])' 2>/dev/null)
+  if [[ -n "$ANID" ]]; then _pass "公告：发布返回 id=$ANID"; else _fail "公告发布异常：$AN"; fi
+  AVIEW=$(curl -fsS "${AUTH_H[@]}" "http://127.0.0.1:$RUST_PORT/api/v1/system/announcements/$ANID" | python3 -c 'import sys,json;print(json.load(sys.stdin)["data"]["viewCount"])' 2>/dev/null)
+  if [[ -n "$AVIEW" && "$AVIEW" -ge 1 ]]; then _pass "公告：详情阅读计数 viewCount=$AVIEW（首读+1）"; else _fail "公告阅读计数异常：viewCount=$AVIEW"; fi
+  ALIKE=$(curl -fsS -X POST "${AUTH_H[@]}" "http://127.0.0.1:$RUST_PORT/api/v1/system/announcements/$ANID/like")
+  _contains "$ALIKE" '"liked":true' "公告：点赞切换 liked=true"
+  _contains "$ALIKE" '"likeCount":1' "公告：点赞数 likeCount=1"
+  _contains "$(curl -fsS -X POST "${AUTH_H[@]}" -H 'Content-Type: application/json' -d '{"content":"冒烟评论"}' "http://127.0.0.1:$RUST_PORT/api/v1/system/announcements/$ANID/comments")" '冒烟评论' "公告：发表评论返回"
+  _contains "$(curl -fsS "${AUTH_H[@]}" "http://127.0.0.1:$RUST_PORT/api/v1/system/announcements/$ANID/comments")" '冒烟评论' "公告：评论列表含新评论"
+  # 清理脏数据（幂等）
+  [ -n "$ANID" ] && curl -fsS -X DELETE "${AUTH_H[@]}" "http://127.0.0.1:$RUST_PORT/api/v1/system/announcements/$ANID" >/dev/null 2>&1 || true
+  [ -n "$KDID" ] && curl -fsS -X DELETE "${AUTH_H[@]}" "http://127.0.0.1:$RUST_PORT/api/v1/system/kb/documents/$KDID" >/dev/null 2>&1 || true
+  [ -n "$KCID" ] && curl -fsS -X DELETE "${AUTH_H[@]}" "http://127.0.0.1:$RUST_PORT/api/v1/system/kb/categories/$KCID" >/dev/null 2>&1 || true
 
   echo "── 19. 通知中心 / 个人资料 / 偏好 / 改密（右上角功能补真）──"
   # 通知列表（seed + 审批通知持久化，total≥1）
