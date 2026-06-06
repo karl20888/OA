@@ -1427,7 +1427,7 @@ except Exception: print('no')
   _contains "$(cat $ROOT/docs/管理员手册.md)" "fieldPerm"        "管理员手册含 fieldPerm"
   _contains "$(cat $ROOT/docs/FAQ.md)" "字段 \[days\]"             "FAQ 含字段权限问答"
   _contains "$(cat $ROOT/docs/验收报告.md)" "v1.0.0"             "验收报告标 v1.0.0"
-  _contains "$(cat $ROOT/README.md)" "392/0"                    "README 已更新到 392/0"
+  _contains "$(cat $ROOT/README.md)" "394/0"                    "README 已更新到 394/0"
 
   # ─── 10. 操作审计自动留痕 ───
   echo ""
@@ -2028,6 +2028,12 @@ except Exception: pass
   [ -n "$ANID" ] && curl -fsS -X DELETE "${AUTH_H[@]}" "http://127.0.0.1:$RUST_PORT/api/v1/system/announcements/$ANID" >/dev/null 2>&1 || true
   [ -n "$KDID" ] && curl -fsS -X DELETE "${AUTH_H[@]}" "http://127.0.0.1:$RUST_PORT/api/v1/system/kb/documents/$KDID" >/dev/null 2>&1 || true
   [ -n "$KCID" ] && curl -fsS -X DELETE "${AUTH_H[@]}" "http://127.0.0.1:$RUST_PORT/api/v1/system/kb/categories/$KCID" >/dev/null 2>&1 || true
+
+  echo "── 26. 派车流程（已批准用车申请 → 派车指派 → 行车记录，item9，P3-D）──"
+  # 后端无关断言(SQLite/MySQL 双轨均稳):队列端点可用 + 守卫拒未批准申请;happy-path 见设计验收
+  _contains "$(curl -fsS "${AUTH_H[@]}" "http://127.0.0.1:$RUST_PORT/api/v1/office/vehicles/pending-dispatch")" '"code":0' "派车：待派车队列端点可用"
+  DISP=$(curl -fsS -X POST "${AUTH_H[@]}" -H 'Content-Type: application/json' -d '{"instanceId":"__smoke_no_such__","vehicleId":1}' "http://127.0.0.1:$RUST_PORT/api/v1/office/vehicles/dispatch")
+  _contains "$DISP" '不存在或未批准' "派车：未批准/不存在的用车申请派车被拒"
 
   echo "── 19. 通知中心 / 个人资料 / 偏好 / 改密（右上角功能补真）──"
   # 通知列表（seed + 审批通知持久化，total≥1）

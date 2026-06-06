@@ -261,6 +261,62 @@
             class="bar"
             :title="`保养/年检将到期：${vAlert.join('、')}`"
           />
+          <!-- 待派车（P3-D / item9）：已批准用车申请 → 指派车辆+司机 → 生成行车记录 -->
+          <div
+            v-if="pending.length"
+            class="dispatch-box"
+          >
+            <div class="dispatch-head">
+              🚐 待派车 {{ pending.length }} 单（用车申请已批准，请指派车辆）
+            </div>
+            <el-table
+              :data="pending"
+              size="small"
+              stripe
+            >
+              <el-table-column
+                prop="applicantUsername"
+                label="申请人"
+                width="120"
+              />
+              <el-table-column
+                prop="useDate"
+                label="用车日期"
+                width="120"
+              />
+              <el-table-column
+                prop="destination"
+                label="目的地"
+                min-width="130"
+              />
+              <el-table-column
+                prop="passengers"
+                label="乘车数"
+                width="80"
+              />
+              <el-table-column
+                prop="reason"
+                label="事由"
+                min-width="130"
+                show-overflow-tooltip
+              />
+              <el-table-column
+                label="操作"
+                width="90"
+                fixed="right"
+              >
+                <template #default="{ row }">
+                  <el-button
+                    link
+                    type="primary"
+                    @click="openDispatch(row)"
+                  >
+                    派车
+                  </el-button>
+                </template>
+              </el-table-column>
+            </el-table>
+          </div>
           <div class="bar">
             <el-button
               type="success"
@@ -763,6 +819,74 @@
         </el-button>
       </template>
     </el-dialog>
+    <!-- 派车指派（P3-D / item9）-->
+    <el-dialog
+      v-model="dispatchVisible"
+      title="派车指派"
+      width="460px"
+    >
+      <el-descriptions
+        v-if="dispatchTarget"
+        :column="1"
+        border
+        size="small"
+        class="bar"
+      >
+        <el-descriptions-item label="申请人">
+          {{ dispatchTarget.applicantUsername || '—' }}
+        </el-descriptions-item>
+        <el-descriptions-item label="用车日期">
+          {{ dispatchTarget.useDate || '—' }}
+        </el-descriptions-item>
+        <el-descriptions-item label="目的地">
+          {{ dispatchTarget.destination || '—' }}
+        </el-descriptions-item>
+        <el-descriptions-item label="乘车人数">
+          {{ dispatchTarget.passengers ?? '—' }}
+        </el-descriptions-item>
+      </el-descriptions>
+      <el-form
+        :model="dispatchForm"
+        label-width="90px"
+      >
+        <el-form-item
+          label="指派车辆"
+          required
+        >
+          <el-select
+            v-model="dispatchForm.vehicleId"
+            placeholder="选择可用车辆"
+            style="width:100%"
+            @change="onDispatchVehicle"
+          >
+            <el-option
+              v-for="v in idleVehicles"
+              :key="v.id"
+              :label="`${v.plateNo}${v.model ? '（' + v.model + '）' : ''}`"
+              :value="v.id"
+            />
+          </el-select>
+        </el-form-item>
+        <el-form-item label="司机">
+          <el-input
+            v-model="dispatchForm.driverName"
+            placeholder="默认取车辆登记司机，可改"
+          />
+        </el-form-item>
+      </el-form>
+      <template #footer>
+        <el-button @click="dispatchVisible = false">
+          取消
+        </el-button>
+        <el-button
+          type="primary"
+          :loading="dispatching"
+          @click="doDispatch"
+        >
+          确认派车
+        </el-button>
+      </template>
+    </el-dialog>
     <el-dialog
       v-model="tripVisible"
       :title="`行车记录：${curVehicle?.plateNo || ''}`"
@@ -792,6 +916,15 @@
           label="用车人"
           width="90"
         />
+        <el-table-column
+          prop="driverName"
+          label="司机"
+          width="90"
+        >
+          <template #default="{ row }">
+            {{ row.driverName || '—' }}
+          </template>
+        </el-table-column>
         <el-table-column
           prop="destination"
           label="目的地"
@@ -1001,6 +1134,7 @@ import {
   type SealBorrow,
   type Vehicle,
   type Trip,
+  type PendingDispatch,
   type Schedule,
   type Task,
 } from '@/api/office'
@@ -1079,7 +1213,38 @@ async function loadVehicles() {
     vehicles.value = await officeApi.vehicles()
     const a = await officeApi.vehicleAlerts().catch(() => ({ maintainDue: [], inspectDue: [] }))
     vAlert.value = [...(a.maintainDue || []), ...(a.inspectDue || [])].map(v => v.plateNo)
+    pending.value = await officeApi.pendingDispatch().catch(() => [])
   } finally { loading.value = false }
+}
+// ── 派车（P3-D）──
+const pending = ref<PendingDispatch[]>([])
+const dispatchVisible = ref(false)
+const dispatching = ref(false)
+const dispatchTarget = ref<PendingDispatch | null>(null)
+const dispatchForm = reactive<{ vehicleId?: number; driverName: string }>({ vehicleId: undefined, driverName: '' })
+// 仅可派车辆（闲置）
+const idleVehicles = computed(() => vehicles.value.filter(v => v.status === 'idle'))
+function openDispatch(row: PendingDispatch) {
+  dispatchTarget.value = row
+  Object.assign(dispatchForm, { vehicleId: undefined, driverName: '' })
+  dispatchVisible.value = true
+}
+function onDispatchVehicle(id: number) {
+  dispatchForm.driverName = vehicles.value.find(v => v.id === id)?.driverName || ''
+}
+async function doDispatch() {
+  if (!dispatchTarget.value || !dispatchForm.vehicleId) { ElMessage.warning('请选择车辆'); return }
+  dispatching.value = true
+  try {
+    const r = await officeApi.dispatchVehicle({
+      instanceId: dispatchTarget.value.instanceId,
+      vehicleId: dispatchForm.vehicleId,
+      driverName: dispatchForm.driverName || undefined,
+    })
+    ElMessage.success(`派车成功：${r.plateNo}${r.driverName ? ' / ' + r.driverName : ''}`)
+    dispatchVisible.value = false
+    loadVehicles()
+  } finally { dispatching.value = false }
 }
 function openVehicle() { Object.assign(vehicleForm, { plateNo: '', brand: '', model: '', nextMaintainAt: '', nextInspectAt: '' }); vehicleVisible.value = true }
 async function saveVehicle() { if (!vehicleForm.plateNo) { ElMessage.warning('车牌号必填'); return } await officeApi.createVehicle(vehicleForm); ElMessage.success('已录入'); vehicleVisible.value = false; loadVehicles() }
@@ -1157,4 +1322,10 @@ onMounted(loadMeetings)
 .stat-label { color: var(--el-text-color-secondary); margin-top: 4px; }
 .bar { display: flex; gap: 10px; align-items: center; margin-bottom: 12px; }
 .muted { color: var(--el-text-color-secondary); font-size: 12px; }
+.dispatch-box {
+  margin-bottom: 14px; padding: 12px;
+  border: 1px solid var(--el-color-warning-light-5);
+  border-radius: 8px; background: var(--el-color-warning-light-9);
+}
+.dispatch-head { font-weight: 600; margin-bottom: 8px; color: var(--el-color-warning-dark-2); }
 </style>

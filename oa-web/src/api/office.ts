@@ -98,6 +98,13 @@ export const officeApi = {
   createTrip(id: number, req: Partial<Trip>) {
     return http.post<any, { id: number }>(`/office/vehicles/${id}/trips`, req)
   },
+  // ── 派车流程（P3-D / item9）──
+  pendingDispatch() {
+    return http.get<any, PendingDispatch[]>('/office/vehicles/pending-dispatch')
+  },
+  dispatchVehicle(req: { instanceId: string; vehicleId: number; driverName?: string }) {
+    return http.post<any, { dispatched: boolean; plateNo: string; driverName?: string }>('/office/vehicles/dispatch', req)
+  },
 
   // ── 日程任务（item18）──
   schedules() {
@@ -163,7 +170,20 @@ export interface Trip {
   startMileage?: number | null
   endMileage?: number | null
   fuelLiters?: number | null
+  driverName?: string | null
+  instanceId?: string | null
   createdAt: string
+}
+// 待派车（已批准用车申请，尚未指派车辆）
+export interface PendingDispatch {
+  id: number
+  instanceId: string
+  applicantUsername?: string | null
+  useDate?: string | null
+  destination?: string | null
+  passengers?: number | null
+  reason?: string | null
+  approvedAt: string
 }
 export interface Schedule {
   id: number

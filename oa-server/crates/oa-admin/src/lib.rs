@@ -36,6 +36,8 @@ pub fn office_router(pool: DbPool) -> Router {
         // 车辆管理（item16）
         .route("/vehicles", get(list_vehicles).post(create_vehicle))
         .route("/vehicles/alerts", get(vehicle_alerts))
+        .route("/vehicles/pending-dispatch", get(pending_dispatch))
+        .route("/vehicles/dispatch", post(dispatch_vehicle))
         .route("/vehicles/:id/trips", get(list_trips).post(create_trip))
         // 日程任务（item18）
         .route("/schedules", get(list_schedules).post(create_schedule))
@@ -682,6 +684,8 @@ pub struct TripRow {
     pub start_mileage: Option<i64>,
     pub end_mileage: Option<i64>,
     pub fuel_liters: Option<f64>,
+    pub driver_name: Option<String>,
+    pub instance_id: Option<String>,
     pub created_at: String,
 }
 
@@ -702,7 +706,7 @@ async fn list_trips(
     Path(id): Path<i64>,
 ) -> AppResult<ApiResponse<Vec<TripRow>>> {
     let rows = sqlx::query_as::<_, TripRow>(
-        "SELECT id, vehicle_id, applicant_name, use_date, destination, start_mileage, end_mileage, fuel_liters, created_at
+        "SELECT id, vehicle_id, applicant_name, use_date, destination, start_mileage, end_mileage, fuel_liters, driver_name, instance_id, created_at
          FROM admin_vehicle_trip WHERE vehicle_id = ? ORDER BY id DESC",
     )
     .bind(id)
@@ -736,6 +740,112 @@ async fn create_trip(
         req.fuel_liters,
     )?;
     Ok(ApiResponse::ok(serde_json::json!({ "id": rid })))
+}
+
+// ── 派车流程（P3-D / item9）──
+// 用车申请已走 Flowable(vehicle-apply→biz_vehicle_record)；此处补「批准后派车指派」：
+// 把已批准申请指派给车辆+司机 → 生成行车记录(instance_id 关联)、车辆置 in_use。
+
+#[derive(Debug, Serialize, FromRow)]
+#[serde(rename_all = "camelCase")]
+pub struct PendingDispatchRow {
+    pub id: i64,
+    pub instance_id: String,
+    pub applicant_username: Option<String>,
+    pub use_date: Option<String>,
+    pub destination: Option<String>,
+    pub passengers: Option<i64>,
+    pub reason: Option<String>,
+    pub approved_at: String,
+}
+
+/// 待派车队列：已批准(outcome='approve')但尚无行车记录(未派车)的用车申请。
+async fn pending_dispatch(
+    State(st): State<OfficeState>,
+    _u: AuthUser,
+) -> AppResult<ApiResponse<Vec<PendingDispatchRow>>> {
+    let rows = sqlx::query_as::<_, PendingDispatchRow>(
+        "SELECT id, instance_id, applicant_username, use_date, destination, passengers, reason, approved_at
+         FROM biz_vehicle_record
+         WHERE outcome = 'approve'
+           AND instance_id NOT IN (SELECT instance_id FROM admin_vehicle_trip WHERE instance_id IS NOT NULL)
+         ORDER BY id DESC",
+    )
+    .fetch_all(&st.pool)
+    .await?;
+    Ok(ApiResponse::ok(rows))
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DispatchReq {
+    pub instance_id: String,
+    pub vehicle_id: i64,
+    pub driver_name: Option<String>,
+}
+
+/// 派车指派：校验申请已批准且未派车、车辆可用 → 事务内生成行车记录 + 车辆置 in_use。
+async fn dispatch_vehicle(
+    State(st): State<OfficeState>,
+    u: AuthUser,
+    Json(req): Json<DispatchReq>,
+) -> AppResult<ApiResponse<serde_json::Value>> {
+    oa_org::ensure_perm(&st.pool, u.user_id, "office.vehicle.write").await?;
+    // 1. 用车申请须存在且已批准
+    let rec = sqlx::query_as::<_, PendingDispatchRow>(
+        "SELECT id, instance_id, applicant_username, use_date, destination, passengers, reason, approved_at
+         FROM biz_vehicle_record WHERE instance_id = ? AND outcome = 'approve'",
+    )
+    .bind(&req.instance_id)
+    .fetch_optional(&st.pool)
+    .await?
+    .ok_or_else(|| AppError::Business("用车申请不存在或未批准".into()))?;
+    // 2. 不可重复派车
+    let dispatched: Option<i64> =
+        sqlx::query_scalar("SELECT id FROM admin_vehicle_trip WHERE instance_id = ? LIMIT 1")
+            .bind(&req.instance_id)
+            .fetch_optional(&st.pool)
+            .await?;
+    if dispatched.is_some() {
+        return Err(AppError::Business("该用车申请已派车".into()));
+    }
+    // 3. 车辆须存在且可派(非报废/维修)
+    let veh = sqlx::query_as::<_, VehicleRow>(
+        "SELECT id, plate_no, brand, model, vehicle_type, status, driver_name, next_maintain_at, next_inspect_at, remark, created_at
+         FROM admin_vehicle WHERE id = ?",
+    )
+    .bind(req.vehicle_id)
+    .fetch_optional(&st.pool)
+    .await?
+    .ok_or_else(|| AppError::Business("车辆不存在".into()))?;
+    if veh.status == "scrapped" || veh.status == "repair" {
+        return Err(AppError::Business("车辆当前不可派（报废/维修中）".into()));
+    }
+    let driver = req.driver_name.clone().or_else(|| veh.driver_name.clone());
+    // 4. 事务：生成行车记录 + 车辆置 in_use
+    let mut tx = st.pool.begin().await?;
+    sqlx::query(
+        "INSERT INTO admin_vehicle_trip(vehicle_id, applicant_name, use_date, destination, instance_id, driver_name)
+         VALUES (?, ?, ?, ?, ?, ?)",
+    )
+    .bind(req.vehicle_id)
+    .bind(&rec.applicant_username)
+    .bind(&rec.use_date)
+    .bind(&rec.destination)
+    .bind(&rec.instance_id)
+    .bind(&driver)
+    .execute(&mut *tx)
+    .await?;
+    sqlx::query("UPDATE admin_vehicle SET status = 'in_use' WHERE id = ?")
+        .bind(req.vehicle_id)
+        .execute(&mut *tx)
+        .await?;
+    tx.commit().await?;
+    Ok(ApiResponse::ok(serde_json::json!({
+        "dispatched": true,
+        "plateNo": veh.plate_no,
+        "driverName": driver,
+    })))
 }
 
 // ═══════════════════════ 日程任务（item18）═══════════════════════
