@@ -26,14 +26,25 @@ import './styles/global.scss'
 // 须在任何组件挂载 / echarts 初始化之前执行,消除滚轮事件的 non-passive 违规警告。
 installPassiveEventDefaults()
 
-const app = createApp(App)
+async function bootstrap() {
+  // 开发态：一次性全量引入 EP 样式（配合 vite.config.ts 在 serve 时关闭 resolver 逐组件样式注入），
+  // 彻底消除懒加载页首次访问触发 Vite 依赖重优化 + 整页 reload 的卡顿；await 确保挂载前样式就位、无闪屏。
+  // 生产构建时 import.meta.env.DEV 为 false，此分支被死代码消除，不引入全量 CSS，按需体积不受影响。
+  if (import.meta.env.DEV) {
+    await import('element-plus/dist/index.css')
+  }
 
-// 仅注册「以字符串名动态渲染」的图标（菜单/路由 meta.icon、Tab、侧边栏兜底等），
-// 替代此前全量循环注册 371 个图标。页内用 markRaw(具名 import) 的图标不依赖全局注册。
-for (const [key, component] of Object.entries(whitelistIcons)) {
-  app.component(key, component)
+  const app = createApp(App)
+
+  // 仅注册「以字符串名动态渲染」的图标（菜单/路由 meta.icon、Tab、侧边栏兜底等），
+  // 替代此前全量循环注册 371 个图标。页内用 markRaw(具名 import) 的图标不依赖全局注册。
+  for (const [key, component] of Object.entries(whitelistIcons)) {
+    app.component(key, component)
+  }
+
+  app.use(createPinia())
+  app.use(router)
+  app.mount('#app')
 }
 
-app.use(createPinia())
-app.use(router)
-app.mount('#app')
+void bootstrap()
