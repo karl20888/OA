@@ -26,7 +26,7 @@
       class="asset-alert"
     >
       <template #title>
-        资产预警：闲置≥90天 {{ alertSummary.idle }} · 保修将到期 {{ alertSummary.warranty }} · 维修/保养将到期 {{ alertSummary.maintain }}
+        资产预警：闲置≥90天 {{ alertSummary.idle }} · 保修将到期 {{ alertSummary.warranty }} · 维修/保养将到期 {{ alertSummary.maintain }} · 报废将到期 {{ alertSummary.scrap }}
       </template>
     </el-alert>
 
@@ -275,12 +275,21 @@
             style="width: 48%"
           />
         </el-form-item>
-        <el-form-item label="保修截止">
+        <el-form-item label="保修/年限">
           <el-date-picker
             v-model="form.warrantyUntil"
             type="date"
             value-format="YYYY-MM-DD"
-            style="width: 100%"
+            placeholder="保修截止"
+            style="width: 48%; margin-right: 4%"
+          />
+          <el-input-number
+            v-model="form.usefulLifeYears"
+            :min="0"
+            :max="50"
+            placeholder="使用年限(年)"
+            controls-position="right"
+            style="width: 48%"
           />
         </el-form-item>
         <el-form-item label="备注">
@@ -420,10 +429,11 @@ const alertSummary = computed(() => {
     idle: (a.idleOver90d || []).length,
     warranty: (a.warrantyExpiring || []).length,
     maintain: (a.maintainDue || []).length,
+    scrap: (a.scrapDue || []).length,
   }
 })
 const alertTotal = computed(
-  () => alertSummary.value.idle + alertSummary.value.warranty + alertSummary.value.maintain,
+  () => alertSummary.value.idle + alertSummary.value.warranty + alertSummary.value.maintain + alertSummary.value.scrap,
 )
 
 const statCards = computed(() => {

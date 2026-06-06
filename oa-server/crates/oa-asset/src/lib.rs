@@ -73,6 +73,7 @@ pub struct AssetRow {
     pub status: String,
     pub warranty_until: Option<String>,
     pub next_maintain_at: Option<String>,
+    pub useful_life_years: Option<i64>,
     pub remark: Option<String>,
     pub ext_json: Option<String>,
     pub created_at: String,
@@ -262,6 +263,7 @@ pub struct AssetReq {
     pub location: Option<String>,
     pub warranty_until: Option<String>,
     pub next_maintain_at: Option<String>,
+    pub useful_life_years: Option<i64>,
     pub remark: Option<String>,
 }
 
@@ -291,9 +293,9 @@ async fn create_asset(
         "INSERT INTO asset_ledger
             (asset_no, name, category_id, category_name, spec, brand, model, sn, vendor,
              purchase_date, price, company_id, dept_id, dept_name, user_id, user_name, location,
-             status, warranty_until, next_maintain_at, remark, created_by, updated_by)
+             status, warranty_until, next_maintain_at, useful_life_years, remark, created_by, updated_by)
          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
-                 'idle', ?, ?, ?, ?, ?)",
+                 'idle', ?, ?, ?, ?, ?, ?)",
         &req.asset_no,
         &req.name,
         req.category_id,
@@ -313,6 +315,7 @@ async fn create_asset(
         &req.location,
         &req.warranty_until,
         &req.next_maintain_at,
+        req.useful_life_years,
         &req.remark,
         u.user_id,
         u.user_id,
@@ -331,7 +334,7 @@ async fn update_asset(
         "UPDATE asset_ledger SET
             name = ?, category_id = ?, category_name = ?, spec = ?, brand = ?, model = ?,
             sn = ?, vendor = ?, purchase_date = ?, price = ?, dept_id = ?, dept_name = ?,
-            location = ?, warranty_until = ?, next_maintain_at = ?, remark = ?,
+            location = ?, warranty_until = ?, next_maintain_at = ?, useful_life_years = ?, remark = ?,
             updated_by = ?, updated_at = {now}
          WHERE id = ? AND deleted_at IS NULL",
         now = oa_infra::dialect::NOW
@@ -351,6 +354,7 @@ async fn update_asset(
     .bind(&req.location)
     .bind(&req.warranty_until)
     .bind(&req.next_maintain_at)
+    .bind(req.useful_life_years)
     .bind(&req.remark)
     .bind(u.user_id)
     .bind(id)
@@ -643,10 +647,40 @@ async fn asset_alerts(
     ))
     .fetch_all(&st.pool)
     .await?;
+    // 报废到期（item13 / P3-E1）：采购时间 + 使用年限 临近(30 天内/已过)且未报废。
+    // 逐行日期相加用 Rust 计算（采购年 + useful_life_years），双轨(SQLite/MySQL)均稳，避免 SQL 方言差异。
+    let candidates = sqlx::query_as::<_, AssetRow>(
+        "SELECT * FROM asset_ledger
+         WHERE deleted_at IS NULL AND status != 'scrapped'
+           AND purchase_date IS NOT NULL AND useful_life_years IS NOT NULL
+         ORDER BY purchase_date LIMIT 500",
+    )
+    .fetch_all(&st.pool)
+    .await?;
+    let threshold = (chrono::Local::now() + chrono::Duration::days(30))
+        .format("%Y-%m-%d")
+        .to_string();
+    let scrap_due: Vec<&AssetRow> = candidates
+        .iter()
+        .filter(|a| {
+            let (Some(pd), Some(yrs)) = (a.purchase_date.as_deref(), a.useful_life_years) else {
+                return false;
+            };
+            // 采购日期取前 10 位 YYYY-MM-DD，年份 + 使用年限 得报废日期；字典序比较即日期比较。
+            match pd.get(0..4).and_then(|y| y.parse::<i64>().ok()) {
+                Some(year) => {
+                    let scrap_date = format!("{}{}", year + yrs, &pd[4..10.min(pd.len())]);
+                    scrap_date <= threshold
+                }
+                None => false,
+            }
+        })
+        .collect();
     Ok(ApiResponse::ok(serde_json::json!({
         "idleOver90d": idle,
         "warrantyExpiring": warranty,
         "maintainDue": maintain,
+        "scrapDue": scrap_due,
     })))
 }
 

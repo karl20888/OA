@@ -40,6 +40,9 @@ pub fn doc_router(pool: DbPool) -> Router {
         .route("/incoming/:id/complete", post(complete_incoming))
         .route("/incoming/:id/assign", post(assign_incoming))
         .route("/incoming/:id/review", post(review_incoming))
+        .route("/incoming/:id/supervise", post(supervise_incoming))
+        .route("/incoming/:id/progress", post(progress_incoming))
+        .route("/incoming/:id/urge", post(urge_incoming))
         .route("/incoming/:id/flow-log", get(incoming_flow_log))
         .route("/archive/search", get(archive_search))
         .route("/archive/export", get(archive_export))
@@ -303,6 +306,8 @@ pub struct IncomingRow {
     #[sqlx(default)]
     pub supervisor_name: Option<String>,
     #[sqlx(default)]
+    pub progress: i64,
+    #[sqlx(default)]
     pub archived_at: Option<String>,
     pub created_at: String,
     pub updated_at: String,
@@ -318,6 +323,7 @@ pub struct IncomingReq {
     pub source: Option<String>,
     pub urgency: Option<String>,
     pub received_date: Option<String>,
+    pub handler_id: Option<i64>,
     pub handler_name: Option<String>,
     pub due_date: Option<String>,
     pub remark: Option<String>,
@@ -364,14 +370,15 @@ async fn create_incoming(
     let id = oa_infra::insert_returning_id!(
         &st.pool,
         "INSERT INTO doc_incoming
-            (doc_no, title, source, urgency, received_date, handler_name, status, due_date, remark,
+            (doc_no, title, source, urgency, received_date, handler_id, handler_name, status, due_date, remark,
              category, dept_name, supervisor_name, created_by, updated_by)
-         VALUES (?, ?, ?, ?, ?, ?, 'registered', ?, ?, ?, ?, ?, ?, ?)",
+         VALUES (?, ?, ?, ?, ?, ?, ?, 'registered', ?, ?, ?, ?, ?, ?, ?)",
         &req.doc_no,
         &req.title,
         &req.source,
         req.urgency.as_deref().unwrap_or("normal"),
         &req.received_date,
+        req.handler_id,
         &req.handler_name,
         &req.due_date,
         &req.remark,
@@ -541,6 +548,126 @@ async fn review_incoming(
         req.opinion.as_deref(),
     )
     .await?;
+    Ok(ApiResponse::ok(serde_json::json!({ "ok": true })))
+}
+
+// ── 督办指派 / 进度 / 催办（P3-E3 / item7）──
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SuperviseReq {
+    pub supervisor_name: Option<String>,
+    pub due_date: Option<String>,
+}
+
+/// 督办指派：设/改督办人 + 督办截止日期 + 流转日志。
+async fn supervise_incoming(
+    State(st): State<DocState>,
+    u: AuthUser,
+    Path(id): Path<i64>,
+    Json(req): Json<SuperviseReq>,
+) -> AppResult<ApiResponse<serde_json::Value>> {
+    oa_org::ensure_perm(&st.pool, u.user_id, "doc.incoming.handle").await?;
+    let n = sqlx::query(&format!(
+        "UPDATE doc_incoming SET supervisor_name = ?, due_date = ?, updated_by = ?, updated_at = {now}
+         WHERE id = ? AND deleted_at IS NULL",
+        now = oa_infra::dialect::NOW
+    ))
+    .bind(&req.supervisor_name)
+    .bind(&req.due_date)
+    .bind(u.user_id)
+    .bind(id)
+    .execute(&st.pool)
+    .await?
+    .rows_affected();
+    if n == 0 {
+        return Err(AppError::NotFound(format!("收文 {id} 不存在")));
+    }
+    log_doc_flow(&st.pool, id, "supervise", u.user_id, &u.username, None).await?;
+    Ok(ApiResponse::ok(serde_json::json!({ "ok": true })))
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DocProgressReq {
+    pub progress: i64,
+}
+
+/// 办理进度更新：progress(0-100)，达 100 自动办结(done)。
+async fn progress_incoming(
+    State(st): State<DocState>,
+    u: AuthUser,
+    Path(id): Path<i64>,
+    Json(req): Json<DocProgressReq>,
+) -> AppResult<ApiResponse<serde_json::Value>> {
+    oa_org::ensure_perm(&st.pool, u.user_id, "doc.incoming.handle").await?;
+    let p = req.progress.clamp(0, 100);
+    // 100 → done；>0 → handling；保持已 archived 不被回退。
+    let n = sqlx::query(&format!(
+        "UPDATE doc_incoming SET progress = ?,
+            status = CASE WHEN status = 'archived' THEN status
+                          WHEN ? >= 100 THEN 'done'
+                          WHEN ? > 0 THEN 'handling' ELSE status END,
+            updated_by = ?, updated_at = {now}
+         WHERE id = ? AND deleted_at IS NULL",
+        now = oa_infra::dialect::NOW
+    ))
+    .bind(p)
+    .bind(p)
+    .bind(p)
+    .bind(u.user_id)
+    .bind(id)
+    .execute(&st.pool)
+    .await?
+    .rows_affected();
+    if n == 0 {
+        return Err(AppError::NotFound(format!("收文 {id} 不存在")));
+    }
+    Ok(ApiResponse::ok(serde_json::json!({ "ok": true })))
+}
+
+/// 督办催办：给承办人发一条站内通知提醒尽快办理（逾期提醒，按收文+日期去重）。
+async fn urge_incoming(
+    State(st): State<DocState>,
+    u: AuthUser,
+    Path(id): Path<i64>,
+) -> AppResult<ApiResponse<serde_json::Value>> {
+    oa_org::ensure_perm(&st.pool, u.user_id, "doc.incoming.handle").await?;
+    let doc = sqlx::query_as::<_, IncomingRow>(
+        "SELECT * FROM doc_incoming WHERE id = ? AND deleted_at IS NULL",
+    )
+    .bind(id)
+    .fetch_optional(&st.pool)
+    .await?
+    .ok_or_else(|| AppError::NotFound(format!("收文 {id} 不存在")))?;
+    // 优先提醒承办人(handler_id);未指定则回退提醒登记人(created_by),确保催办必达真实用户。
+    let target: Option<i64> = match doc.handler_id {
+        Some(h) => Some(h),
+        None => sqlx::query_scalar("SELECT created_by FROM doc_incoming WHERE id = ?")
+            .bind(id)
+            .fetch_optional(&st.pool)
+            .await?
+            .flatten(),
+    };
+    let Some(handler) = target else {
+        return Err(AppError::Business("该收文无可提醒的承办人/登记人".into()));
+    };
+    // 按 收文+催办者 去重，避免重复催办刷屏。
+    let dedup = format!("doc-urge:{}:{}", id, u.user_id);
+    let title = format!("公文督办：请尽快办理《{}》", doc.title);
+    let content = doc.due_date.map(|d| format!("督办截止：{d}"));
+    sqlx::query(&format!(
+        "{ii} sys_notification (user_id, type, title, content, link, is_read, dedup_key)
+         VALUES (?, 'doc', ?, ?, '/doc/documents', 0, ?)",
+        ii = oa_infra::dialect::INSERT_OR_IGNORE_INTO
+    ))
+    .bind(handler)
+    .bind(&title)
+    .bind(content.as_deref())
+    .bind(&dedup)
+    .execute(&st.pool)
+    .await?;
+    log_doc_flow(&st.pool, id, "urge", u.user_id, &u.username, None).await?;
     Ok(ApiResponse::ok(serde_json::json!({ "ok": true })))
 }
 

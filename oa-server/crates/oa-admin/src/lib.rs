@@ -33,6 +33,8 @@ pub fn office_router(pool: DbPool) -> Router {
         .route("/seals/:id/borrow", post(borrow_seal))
         .route("/seals/:id/return", post(return_seal))
         .route("/seals/:id/records", get(seal_records))
+        .route("/seals/use-pending", get(seal_use_pending))
+        .route("/seals/register-use", post(register_seal_use))
         // 车辆管理（item16）
         .route("/vehicles", get(list_vehicles).post(create_vehicle))
         .route("/vehicles/alerts", get(vehicle_alerts))
@@ -506,6 +508,8 @@ pub struct BorrowRow {
     pub borrow_at: String,
     pub returned_at: Option<String>,
     pub status: String,
+    pub instance_id: Option<String>,
+    pub file_attachment_id: Option<i64>,
 }
 
 /// 借用（item15）：印章 normal→borrowed（并发守卫），记借用流水。
@@ -571,13 +575,104 @@ async fn seal_records(
     Path(id): Path<i64>,
 ) -> AppResult<ApiResponse<Vec<BorrowRow>>> {
     let rows = sqlx::query_as::<_, BorrowRow>(
-        "SELECT id, borrower_name, purpose, borrow_at, returned_at, status
+        "SELECT id, borrower_name, purpose, borrow_at, returned_at, status, instance_id, file_attachment_id
          FROM admin_seal_borrow WHERE seal_id = ? ORDER BY id DESC",
     )
     .bind(id)
     .fetch_all(&st.pool)
     .await?;
     Ok(ApiResponse::ok(rows))
+}
+
+// ── 用印登记溯源（P3-E2 / item8）──
+// 用印申请已走 Flowable(seal-apply→biz_seal_record);补「批准后用印登记」:
+// 从已批准申请登记用印(指定印章+用印文件)→ 落 admin_seal_borrow(instance_id 关联、可溯源)。
+
+#[derive(Debug, Serialize, FromRow)]
+#[serde(rename_all = "camelCase")]
+pub struct SealUsePendingRow {
+    pub id: i64,
+    pub instance_id: String,
+    pub applicant_username: Option<String>,
+    pub seal_type: Option<String>,
+    pub file_name: Option<String>,
+    pub copies: Option<i64>,
+    pub reason: Option<String>,
+    pub approved_at: String,
+}
+
+/// 待用印登记队列：已批准(outcome='approve')但尚未登记用印的申请。
+async fn seal_use_pending(
+    State(st): State<OfficeState>,
+    _u: AuthUser,
+) -> AppResult<ApiResponse<Vec<SealUsePendingRow>>> {
+    let rows = sqlx::query_as::<_, SealUsePendingRow>(
+        "SELECT id, instance_id, applicant_username, seal_type, file_name, copies, reason, approved_at
+         FROM biz_seal_record
+         WHERE outcome = 'approve'
+           AND instance_id NOT IN (SELECT instance_id FROM admin_seal_borrow WHERE instance_id IS NOT NULL)
+         ORDER BY id DESC",
+    )
+    .fetch_all(&st.pool)
+    .await?;
+    Ok(ApiResponse::ok(rows))
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RegisterUseReq {
+    pub instance_id: String,
+    pub seal_id: i64,
+    pub file_attachment_id: Option<i64>,
+}
+
+/// 用印登记：把已批准用印申请登记到某印章 → 生成用印记录(instance_id 关联、附用印文件)。
+async fn register_seal_use(
+    State(st): State<OfficeState>,
+    u: AuthUser,
+    Json(req): Json<RegisterUseReq>,
+) -> AppResult<ApiResponse<serde_json::Value>> {
+    oa_org::ensure_perm(&st.pool, u.user_id, "office.seal.write").await?;
+    // 1. 用印申请须存在且已批准
+    let rec = sqlx::query_as::<_, SealUsePendingRow>(
+        "SELECT id, instance_id, applicant_username, seal_type, file_name, copies, reason, approved_at
+         FROM biz_seal_record WHERE instance_id = ? AND outcome = 'approve'",
+    )
+    .bind(&req.instance_id)
+    .fetch_optional(&st.pool)
+    .await?
+    .ok_or_else(|| AppError::Business("用印申请不存在或未批准".into()))?;
+    // 2. 不可重复登记
+    let exists: Option<i64> =
+        sqlx::query_scalar("SELECT id FROM admin_seal_borrow WHERE instance_id = ? LIMIT 1")
+            .bind(&req.instance_id)
+            .fetch_optional(&st.pool)
+            .await?;
+    if exists.is_some() {
+        return Err(AppError::Business("该用印申请已登记".into()));
+    }
+    // 3. 印章须存在
+    let seal_ok: Option<i64> = sqlx::query_scalar("SELECT id FROM admin_seal WHERE id = ?")
+        .bind(req.seal_id)
+        .fetch_optional(&st.pool)
+        .await?;
+    if seal_ok.is_none() {
+        return Err(AppError::Business("印章不存在".into()));
+    }
+    // 4. 落用印记录（溯源：申请人/事由/用印文件/关联流程）。用印为瞬时动作,直接置 returned 完成。
+    sqlx::query(&format!(
+        "INSERT INTO admin_seal_borrow(seal_id, borrower_name, purpose, status, returned_at, instance_id, file_attachment_id)
+         VALUES (?, ?, ?, 'returned', {now}, ?, ?)",
+        now = oa_infra::dialect::NOW
+    ))
+    .bind(req.seal_id)
+    .bind(&rec.applicant_username)
+    .bind(&rec.reason)
+    .bind(&rec.instance_id)
+    .bind(req.file_attachment_id)
+    .execute(&st.pool)
+    .await?;
+    Ok(ApiResponse::ok(serde_json::json!({ "registered": true })))
 }
 
 // ═══════════════════════ 车辆管理（item16）═══════════════════════
@@ -924,6 +1019,7 @@ pub struct TaskRow {
     pub status: String,
     pub due_date: Option<String>,
     pub instance_id: Option<String>,
+    pub attachment_id: Option<i64>,
     pub accept_remark: Option<String>,
     pub created_at: String,
 }
@@ -946,7 +1042,7 @@ async fn list_tasks(
     _u: AuthUser,
 ) -> AppResult<ApiResponse<Vec<TaskRow>>> {
     let rows = sqlx::query_as::<_, TaskRow>(
-        "SELECT id, title, assigner_name, assignee_id, assignee_name, priority, progress, status, due_date, instance_id, accept_remark, created_at
+        "SELECT id, title, assigner_name, assignee_id, assignee_name, priority, progress, status, due_date, instance_id, attachment_id, accept_remark, created_at
          FROM admin_task ORDER BY id DESC LIMIT 500",
     )
     .fetch_all(&st.pool)

@@ -175,6 +175,63 @@
           label="印章管理"
           name="seal"
         >
+          <!-- 待用印登记（P3-E2 / item8）：已批准用印申请 → 登记到印章 → 用印记录可溯源 -->
+          <div
+            v-if="sealPending.length"
+            class="dispatch-box"
+          >
+            <div class="dispatch-head">
+              🔖 待用印登记 {{ sealPending.length }} 单（用印申请已批准，请登记到印章）
+            </div>
+            <el-table
+              :data="sealPending"
+              size="small"
+              stripe
+            >
+              <el-table-column
+                prop="applicantUsername"
+                label="申请人"
+                width="110"
+              />
+              <el-table-column
+                prop="sealType"
+                label="用印类型"
+                width="110"
+              />
+              <el-table-column
+                prop="fileName"
+                label="用印文件"
+                min-width="130"
+                show-overflow-tooltip
+              />
+              <el-table-column
+                prop="copies"
+                label="份数"
+                width="70"
+              />
+              <el-table-column
+                prop="reason"
+                label="事由"
+                min-width="120"
+                show-overflow-tooltip
+              />
+              <el-table-column
+                label="操作"
+                width="90"
+                fixed="right"
+              >
+                <template #default="{ row }">
+                  <el-button
+                    link
+                    type="primary"
+                    @click="openRegisterUse(row)"
+                  >
+                    登记
+                  </el-button>
+                </template>
+              </el-table-column>
+            </el-table>
+          </div>
           <div class="bar">
             <el-button
               type="success"
@@ -482,6 +539,32 @@
               width="120"
             />
             <el-table-column
+              label="关联"
+              width="120"
+            >
+              <template #default="{ row }">
+                <el-tag
+                  v-if="row.instanceId"
+                  size="small"
+                  type="primary"
+                  effect="plain"
+                  class="link-tag"
+                  @click="goFlow(row.instanceId)"
+                >
+                  审批单
+                </el-tag>
+                <el-tag
+                  v-if="row.attachmentId"
+                  size="small"
+                  type="success"
+                  effect="plain"
+                >
+                  文档#{{ row.attachmentId }}
+                </el-tag>
+                <span v-if="!row.instanceId && !row.attachmentId">—</span>
+              </template>
+            </el-table-column>
+            <el-table-column
               label="操作"
               width="180"
               fixed="right"
@@ -765,7 +848,94 @@
             </el-tag>
           </template>
         </el-table-column>
+        <el-table-column
+          label="关联申请"
+          width="100"
+        >
+          <template #default="{ row }">
+            <el-tag
+              v-if="row.instanceId"
+              type="success"
+              size="small"
+              effect="plain"
+            >
+              已溯源
+            </el-tag>
+            <span v-else>—</span>
+          </template>
+        </el-table-column>
       </el-table>
+    </el-dialog>
+
+    <!-- 用印登记（P3-E2 / item8）-->
+    <el-dialog
+      v-model="registerVisible"
+      title="用印登记"
+      width="460px"
+    >
+      <el-descriptions
+        v-if="registerTarget"
+        :column="1"
+        border
+        size="small"
+        class="bar"
+      >
+        <el-descriptions-item label="申请人">
+          {{ registerTarget.applicantUsername || '—' }}
+        </el-descriptions-item>
+        <el-descriptions-item label="用印文件">
+          {{ registerTarget.fileName || '—' }}
+        </el-descriptions-item>
+        <el-descriptions-item label="份数">
+          {{ registerTarget.copies ?? '—' }}
+        </el-descriptions-item>
+        <el-descriptions-item label="事由">
+          {{ registerTarget.reason || '—' }}
+        </el-descriptions-item>
+      </el-descriptions>
+      <el-form
+        :model="registerForm"
+        label-width="90px"
+      >
+        <el-form-item
+          label="用印印章"
+          required
+        >
+          <el-select
+            v-model="registerForm.sealId"
+            placeholder="选择印章"
+            style="width:100%"
+          >
+            <el-option
+              v-for="s in seals"
+              :key="s.id"
+              :label="`${s.name}${s.sealType ? '（' + s.sealType + '）' : ''}`"
+              :value="s.id"
+            />
+          </el-select>
+        </el-form-item>
+        <el-form-item label="用印文件ID">
+          <el-input-number
+            v-model="registerForm.fileAttachmentId"
+            :min="1"
+            placeholder="附件ID(可选)"
+            controls-position="right"
+            style="width:100%"
+          />
+        </el-form-item>
+      </el-form>
+      <template #footer>
+        <el-button @click="registerVisible = false">
+          取消
+        </el-button>
+        <el-button
+          type="primary"
+          :loading="registering"
+          @click="doRegisterUse"
+        >
+          确认登记
+        </el-button>
+      </template>
     </el-dialog>
 
     <!-- 车辆：新增 / 行车记录 -->
@@ -1104,6 +1274,21 @@
             style="width:100%"
           />
         </el-form-item>
+        <el-form-item label="关联审批单">
+          <el-input
+            v-model="taskForm.instanceId"
+            placeholder="流程实例ID(可选，关联审批单)"
+          />
+        </el-form-item>
+        <el-form-item label="关联文档">
+          <el-input-number
+            v-model="taskForm.attachmentId"
+            :min="1"
+            placeholder="文档/附件ID(可选)"
+            controls-position="right"
+            style="width:100%"
+          />
+        </el-form-item>
       </el-form>
       <template #footer>
         <el-button @click="taskVisible = false">
@@ -1122,6 +1307,7 @@
 
 <script setup lang="ts">
 import { ref, reactive, onMounted, computed } from 'vue'
+import { useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { Plus } from '@element-plus/icons-vue'
 import { ElMessageBox } from 'element-plus'
@@ -1132,6 +1318,7 @@ import {
   type Supply,
   type Seal,
   type SealBorrow,
+  type SealUsePending,
   type Vehicle,
   type Trip,
   type PendingDispatch,
@@ -1188,7 +1375,38 @@ const borrowVisible = ref(false)
 const borrowForm = reactive<any>({})
 const sealRecVisible = ref(false)
 const sealRecs = ref<SealBorrow[]>([])
-async function loadSeals() { loading.value = true; try { seals.value = await officeApi.seals() } finally { loading.value = false } }
+async function loadSeals() {
+  loading.value = true
+  try {
+    seals.value = await officeApi.seals()
+    sealPending.value = await officeApi.sealUsePending().catch(() => [])
+  } finally { loading.value = false }
+}
+// ── 用印登记（P3-E2）──
+const sealPending = ref<SealUsePending[]>([])
+const registerVisible = ref(false)
+const registering = ref(false)
+const registerTarget = ref<SealUsePending | null>(null)
+const registerForm = reactive<{ sealId?: number; fileAttachmentId?: number }>({ sealId: undefined, fileAttachmentId: undefined })
+function openRegisterUse(row: SealUsePending) {
+  registerTarget.value = row
+  Object.assign(registerForm, { sealId: undefined, fileAttachmentId: undefined })
+  registerVisible.value = true
+}
+async function doRegisterUse() {
+  if (!registerTarget.value || !registerForm.sealId) { ElMessage.warning('请选择印章'); return }
+  registering.value = true
+  try {
+    await officeApi.registerSealUse({
+      instanceId: registerTarget.value.instanceId,
+      sealId: registerForm.sealId,
+      fileAttachmentId: registerForm.fileAttachmentId,
+    })
+    ElMessage.success('用印登记成功')
+    registerVisible.value = false
+    loadSeals()
+  } finally { registering.value = false }
+}
 function openSeal() { Object.assign(sealForm, { name: '', sealType: '', keeperName: '', location: '' }); sealVisible.value = true }
 async function saveSeal() { if (!sealForm.name) { ElMessage.warning('名称必填'); return } await officeApi.createSeal(sealForm); ElMessage.success('已登记'); sealVisible.value = false; loadSeals() }
 function openBorrow(row: Seal) { curSeal.value = row; Object.assign(borrowForm, { borrowerName: '', purpose: '' }); borrowVisible.value = true }
@@ -1274,6 +1492,9 @@ async function setProgress(row: Task) {
   await officeApi.taskProgress(row.id, Number(value)); ElMessage.success('已更新'); loadTasks()
 }
 async function accept(row: Task) { await officeApi.acceptTask(row.id, '验收通过'); ElMessage.success('已验收'); loadTasks() }
+// 关联审批单跳转（P3-E4）：到「我发起的」按实例查看
+const router = useRouter()
+function goFlow(instanceId: string) { router.push({ path: '/flow/started', query: { instanceId } }) }
 
 
 // 会议
@@ -1328,4 +1549,5 @@ onMounted(loadMeetings)
   border-radius: 8px; background: var(--el-color-warning-light-9);
 }
 .dispatch-head { font-weight: 600; margin-bottom: 8px; color: var(--el-color-warning-dark-2); }
+.link-tag { cursor: pointer; margin-right: 4px; }
 </style>

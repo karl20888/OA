@@ -180,13 +180,33 @@
               </template>
             </el-table-column>
             <el-table-column
+              prop="supervisorName"
+              label="督办人"
+              width="90"
+            >
+              <template #default="{ row }">
+                {{ row.supervisorName || '—' }}
+              </template>
+            </el-table-column>
+            <el-table-column
+              label="进度"
+              width="120"
+            >
+              <template #default="{ row }">
+                <el-progress
+                  :percentage="row.progress || 0"
+                  :status="row.status === 'done' ? 'success' : undefined"
+                />
+              </template>
+            </el-table-column>
+            <el-table-column
               prop="dueDate"
               label="督办截止"
-              width="120"
+              width="110"
             />
             <el-table-column
               label="操作"
-              width="300"
+              width="380"
               fixed="right"
             >
               <template #default="{ row }">
@@ -205,6 +225,30 @@
                   @click="openReview(row)"
                 >
                   批阅
+                </el-button>
+                <el-button
+                  v-if="row.status !== 'archived'"
+                  link
+                  type="warning"
+                  @click="openSupervise(row)"
+                >
+                  督办
+                </el-button>
+                <el-button
+                  v-if="row.status !== 'done' && row.status !== 'archived'"
+                  link
+                  type="primary"
+                  @click="setDocProgress(row)"
+                >
+                  进度
+                </el-button>
+                <el-button
+                  v-if="row.status !== 'done' && row.status !== 'archived'"
+                  link
+                  type="danger"
+                  @click="urge(row)"
+                >
+                  催办
                 </el-button>
                 <el-button
                   link
@@ -456,6 +500,44 @@
       </template>
     </el-dialog>
 
+    <!-- 督办指派（P3-E3 / item7）-->
+    <el-dialog
+      v-model="superviseVisible"
+      title="督办指派"
+      width="420px"
+    >
+      <el-form
+        :model="superviseForm"
+        label-width="90px"
+      >
+        <el-form-item label="督办人">
+          <el-input
+            v-model="superviseForm.supervisorName"
+            placeholder="负责督办的人员"
+          />
+        </el-form-item>
+        <el-form-item label="督办截止">
+          <el-date-picker
+            v-model="superviseForm.dueDate"
+            type="date"
+            value-format="YYYY-MM-DD"
+            style="width:100%"
+          />
+        </el-form-item>
+      </el-form>
+      <template #footer>
+        <el-button @click="superviseVisible = false">
+          取消
+        </el-button>
+        <el-button
+          type="primary"
+          @click="doSupervise"
+        >
+          确定
+        </el-button>
+      </template>
+    </el-dialog>
+
     <!-- 流转记录追溯（item12）-->
     <el-dialog
       v-model="flowVisible"
@@ -577,6 +659,33 @@ async function doHandle() {
 const flowVisible = ref(false)
 const flowLogs = ref<DocFlowLog[]>([])
 async function openFlow(row: any) { flowLogs.value = await docApi.incomingFlowLog(row.id); flowVisible.value = true }
+
+// 督办指派 / 进度 / 催办（P3-E3 / item7）
+const superviseVisible = ref(false)
+const superviseForm = reactive<{ supervisorName: string; dueDate: string }>({ supervisorName: '', dueDate: '' })
+function openSupervise(row: any) {
+  curIn.value = row
+  Object.assign(superviseForm, { supervisorName: row.supervisorName || '', dueDate: row.dueDate || '' })
+  superviseVisible.value = true
+}
+async function doSupervise() {
+  if (!curIn.value) return
+  await docApi.superviseIncoming(curIn.value.id, { supervisorName: superviseForm.supervisorName || undefined, dueDate: superviseForm.dueDate || undefined })
+  ElMessage.success('督办已设置'); superviseVisible.value = false; loadIn()
+}
+async function setDocProgress(row: Incoming) {
+  const { value } = await ElMessageBox.prompt('更新办理进度(0-100)', '督办进度', {
+    inputValue: String(row.progress || 0), inputPattern: /^(100|[0-9]{1,2})$/, inputErrorMessage: '请输入 0-100',
+  }).catch(() => ({ value: null }))
+  if (value == null) return
+  await docApi.progressIncoming(row.id, Number(value)); ElMessage.success('进度已更新'); loadIn()
+}
+async function urge(row: Incoming) {
+  try {
+    await docApi.urgeIncoming(row.id)
+    ElMessage.success('已向承办人发送催办提醒')
+  } catch (e) { /* 无承办人等由拦截器提示 */ }
+}
 
 // 归档台账（item13）
 const archQ = reactive<any>({ year: '', category: '', deptName: '' })

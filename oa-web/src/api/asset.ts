@@ -31,6 +31,7 @@ export interface Asset {
   status: string
   warrantyUntil?: string | null
   nextMaintainAt?: string | null
+  usefulLifeYears?: number | null
   remark?: string | null
   createdAt: string
   updatedAt: string

@@ -1427,7 +1427,7 @@ except Exception: print('no')
   _contains "$(cat $ROOT/docs/管理员手册.md)" "fieldPerm"        "管理员手册含 fieldPerm"
   _contains "$(cat $ROOT/docs/FAQ.md)" "字段 \[days\]"             "FAQ 含字段权限问答"
   _contains "$(cat $ROOT/docs/验收报告.md)" "v1.0.0"             "验收报告标 v1.0.0"
-  _contains "$(cat $ROOT/README.md)" "394/0"                    "README 已更新到 394/0"
+  _contains "$(cat $ROOT/README.md)" "402/0"                    "README 已更新到 402/0"
 
   # ─── 10. 操作审计自动留痕 ───
   echo ""
@@ -2034,6 +2034,33 @@ except Exception: pass
   _contains "$(curl -fsS "${AUTH_H[@]}" "http://127.0.0.1:$RUST_PORT/api/v1/office/vehicles/pending-dispatch")" '"code":0' "派车：待派车队列端点可用"
   DISP=$(curl -fsS -X POST "${AUTH_H[@]}" -H 'Content-Type: application/json' -d '{"instanceId":"__smoke_no_such__","vehicleId":1}' "http://127.0.0.1:$RUST_PORT/api/v1/office/vehicles/dispatch")
   _contains "$DISP" '不存在或未批准' "派车：未批准/不存在的用车申请派车被拒"
+
+  echo "── 27. P3-E 小缺口（资产报废预警/印章用印登记/公文督办/任务关联）──"
+  # E1 资产报废到期预警维度（采购时间+使用年限）
+  _contains "$(curl -fsS "${AUTH_H[@]}" "http://127.0.0.1:$RUST_PORT/api/v1/asset/alerts")" '"scrapDue"' "资产预警：含报废到期维度 scrapDue（item13）"
+  # E2 印章用印登记溯源
+  _contains "$(curl -fsS "${AUTH_H[@]}" "http://127.0.0.1:$RUST_PORT/api/v1/office/seals/use-pending")" '"code":0' "用印登记：待用印队列端点可用（item8）"
+  REGU=$(curl -fsS -X POST "${AUTH_H[@]}" -H 'Content-Type: application/json' -d '{"instanceId":"__smoke_no_such__","sealId":1}' "http://127.0.0.1:$RUST_PORT/api/v1/office/seals/register-use")
+  _contains "$REGU" '不存在或未批准' "用印登记：未批准/不存在的用印申请登记被拒"
+  # E3 公文督办：登记(承办人=admin) → 督办 → 进度 → 催办 → 列表回显 → 清理
+  DIN=$(curl -fsS -X POST "${AUTH_H[@]}" -H 'Content-Type: application/json' -d '{"title":"冒烟督办收文","handlerId":1,"source":"冒烟单位"}' "http://127.0.0.1:$RUST_PORT/api/v1/doc/incoming")
+  DINID=$(echo "$DIN" | python3 -c 'import sys,json;print(json.load(sys.stdin)["data"]["id"])' 2>/dev/null)
+  if [[ -n "$DINID" ]]; then _pass "公文督办：登记收文返回 id=$DINID"; else _fail "登记收文异常：$DIN"; fi
+  SUP=$(curl -fsS -X POST "${AUTH_H[@]}" -H 'Content-Type: application/json' -d '{"supervisorName":"督办员","dueDate":"2026-06-20"}' "http://127.0.0.1:$RUST_PORT/api/v1/doc/incoming/$DINID/supervise")
+  _contains "$SUP" '"ok":true' "公文督办：督办指派(督办人+截止)生效"
+  curl -fsS -X POST "${AUTH_H[@]}" -H 'Content-Type: application/json' -d '{"progress":50}' "http://127.0.0.1:$RUST_PORT/api/v1/doc/incoming/$DINID/progress" >/dev/null
+  DPROG=$(curl -fsS "${AUTH_H[@]}" "http://127.0.0.1:$RUST_PORT/api/v1/doc/incoming" | python3 -c "import sys,json;r=[x for x in json.load(sys.stdin)['data'] if x['id']==$DINID];print(r[0]['progress'] if r else -1)" 2>/dev/null)
+  _eq "$DPROG" "50" "公文督办：办理进度更新为 50"
+  URG=$(curl -fsS -X POST "${AUTH_H[@]}" "http://127.0.0.1:$RUST_PORT/api/v1/doc/incoming/$DINID/urge")
+  _contains "$URG" '"ok":true' "公文督办：催办向承办人发提醒（item7）"
+  [ -n "$DINID" ] && curl -fsS -X DELETE "${AUTH_H[@]}" "http://127.0.0.1:$RUST_PORT/api/v1/doc/incoming/$DINID" >/dev/null 2>&1 || true
+  # E4 任务关联审批单/文档
+  TLINK=$(curl -fsS -X POST "${AUTH_H[@]}" -H 'Content-Type: application/json' -d '{"title":"冒烟关联任务","instanceId":"__smoke_inst__","attachmentId":99}' "http://127.0.0.1:$RUST_PORT/api/v1/office/tasks")
+  TLID=$(echo "$TLINK" | python3 -c 'import sys,json;print(json.load(sys.stdin)["data"]["id"])' 2>/dev/null)
+  TLREL=$(curl -fsS "${AUTH_H[@]}" "http://127.0.0.1:$RUST_PORT/api/v1/office/tasks" | python3 -c "import sys,json;r=[x for x in json.load(sys.stdin)['data'] if x['id']==$TLID];print(r[0].get('instanceId','') if r else '')" 2>/dev/null)
+  _eq "$TLREL" "__smoke_inst__" "任务关联：创建带关联审批单实例并回显（item11）"
+  # 清理关联任务（admin_task 无删除端点，best-effort 直清库，mysql 跳过不影响断言）
+  python3 -c "import sqlite3;c=sqlite3.connect('$ROOT/oa-server/data/oa-dev.sqlite');c.execute(\"DELETE FROM admin_task WHERE instance_id='__smoke_inst__'\");c.commit()" 2>/dev/null || true
 
   echo "── 19. 通知中心 / 个人资料 / 偏好 / 改密（右上角功能补真）──"
   # 通知列表（seed + 审批通知持久化，total≥1）

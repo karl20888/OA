@@ -22,9 +22,12 @@ export interface Incoming {
   source?: string | null
   urgency: string
   receivedDate?: string | null
+  handlerId?: number | null
   handlerName?: string | null
   status: string
   dueDate?: string | null
+  supervisorName?: string | null
+  progress?: number
   remark?: string | null
   createdAt: string
 }
@@ -87,6 +90,16 @@ export const docApi = {
   },
   reviewIncoming(id: number, req: { name?: string; opinion?: string }) {
     return http.post<any, { ok: boolean }>(`/doc/incoming/${id}/review`, req)
+  },
+  // ── 督办指派 / 进度 / 催办（P3-E3 / item7）──
+  superviseIncoming(id: number, req: { supervisorName?: string; dueDate?: string }) {
+    return http.post<any, { ok: boolean }>(`/doc/incoming/${id}/supervise`, req)
+  },
+  progressIncoming(id: number, progress: number) {
+    return http.post<any, { ok: boolean }>(`/doc/incoming/${id}/progress`, { progress })
+  },
+  urgeIncoming(id: number) {
+    return http.post<any, { ok: boolean }>(`/doc/incoming/${id}/urge`)
   },
   incomingFlowLog(id: number) {
     return http.get<any, DocFlowLog[]>(`/doc/incoming/${id}/flow-log`)

@@ -81,6 +81,13 @@ export const officeApi = {
   sealRecords(id: number) {
     return http.get<any, SealBorrow[]>(`/office/seals/${id}/records`)
   },
+  // ── 用印登记溯源（P3-E2 / item8）──
+  sealUsePending() {
+    return http.get<any, SealUsePending[]>('/office/seals/use-pending')
+  },
+  registerSealUse(req: { instanceId: string; sealId: number; fileAttachmentId?: number }) {
+    return http.post<any, { registered: boolean }>('/office/seals/register-use', req)
+  },
 
   // ── 车辆管理（item16）──
   vehicles() {
@@ -147,6 +154,19 @@ export interface SealBorrow {
   borrowAt: string
   returnedAt?: string | null
   status: string
+  instanceId?: string | null
+  fileAttachmentId?: number | null
+}
+// 待用印登记（已批准用印申请，尚未登记到印章）
+export interface SealUsePending {
+  id: number
+  instanceId: string
+  applicantUsername?: string | null
+  sealType?: string | null
+  fileName?: string | null
+  copies?: number | null
+  reason?: string | null
+  approvedAt: string
 }
 export interface Vehicle {
   id: number
@@ -206,6 +226,8 @@ export interface Task {
   progress: number
   status: string
   dueDate?: string | null
+  instanceId?: string | null
+  attachmentId?: number | null
   acceptRemark?: string | null
   createdAt: string
 }
