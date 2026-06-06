@@ -84,7 +84,7 @@ pub struct OutgoingSearchReq {
 
 async fn search_outgoing(
     State(st): State<DocState>,
-    _u: AuthUser,
+    u: AuthUser,
     Json(req): Json<OutgoingSearchReq>,
 ) -> AppResult<ApiResponse<PageResult<OutgoingRow>>> {
     let page_no = req.page_no.unwrap_or(1).max(1);
@@ -92,6 +92,21 @@ async fn search_outgoing(
     let offset = (page_no - 1) * page_size;
 
     let mut cond = String::from(" WHERE deleted_at IS NULL");
+    // 数据范围注入（item13/F）：本人=拟稿人(drafter_id)；公文表无 dept_id（仅 dept_name），
+    // 故部门/公司档按 helper 回退本人；超管/全部范围不加限制。
+    if let Some(ew) = oa_org::scope_where_for(
+        &st.pool,
+        u.user_id,
+        &oa_common::data_scope::ScopeCols {
+            id_col: "drafter_id",
+            dept_col: None,
+            company_col: None,
+        },
+    )
+    .await?
+    {
+        cond.push_str(&ew);
+    }
     let mut binds: Vec<String> = vec![];
     if let Some(k) = req.keyword.as_ref().filter(|s| !s.is_empty()) {
         cond.push_str(" AND (doc_no LIKE ? OR title LIKE ?)");
@@ -334,11 +349,26 @@ pub struct IncomingReq {
 
 async fn list_incoming(
     State(st): State<DocState>,
-    _u: AuthUser,
+    u: AuthUser,
 ) -> AppResult<ApiResponse<Vec<IncomingRow>>> {
-    let rows = sqlx::query_as::<_, IncomingRow>(
-        "SELECT * FROM doc_incoming WHERE deleted_at IS NULL ORDER BY id DESC LIMIT 500",
+    // 数据范围注入（item13/F）：本人=登记人(created_by)；公文无 dept_id，部门档回退本人。
+    let mut cond = String::from(" WHERE deleted_at IS NULL");
+    if let Some(ew) = oa_org::scope_where_for(
+        &st.pool,
+        u.user_id,
+        &oa_common::data_scope::ScopeCols {
+            id_col: "created_by",
+            dept_col: None,
+            company_col: None,
+        },
     )
+    .await?
+    {
+        cond.push_str(&ew);
+    }
+    let rows = sqlx::query_as::<_, IncomingRow>(&format!(
+        "SELECT * FROM doc_incoming{cond} ORDER BY id DESC LIMIT 500"
+    ))
     .fetch_all(&st.pool)
     .await?;
     Ok(ApiResponse::ok(rows))
@@ -728,10 +758,24 @@ pub struct ArchiveQuery {
 /// 归档台账检索（item13）：按年份(received_date 前缀)/类型/部门。
 async fn archive_search(
     State(st): State<DocState>,
-    _u: AuthUser,
+    u: AuthUser,
     axum::extract::Query(q): axum::extract::Query<ArchiveQuery>,
 ) -> AppResult<ApiResponse<Vec<IncomingRow>>> {
     let mut cond = String::from(" WHERE deleted_at IS NULL AND status = 'archived'");
+    // 数据范围注入（item13/F）：归档台账按登记人(created_by)本人维度过滤；超管/全部不限制。
+    if let Some(ew) = oa_org::scope_where_for(
+        &st.pool,
+        u.user_id,
+        &oa_common::data_scope::ScopeCols {
+            id_col: "created_by",
+            dept_col: None,
+            company_col: None,
+        },
+    )
+    .await?
+    {
+        cond.push_str(&ew);
+    }
     let mut binds: Vec<String> = vec![];
     if let Some(c) = q.category.as_ref().filter(|s| !s.is_empty()) {
         cond.push_str(" AND category = ?");

@@ -1427,7 +1427,7 @@ except Exception: print('no')
   _contains "$(cat $ROOT/docs/管理员手册.md)" "fieldPerm"        "管理员手册含 fieldPerm"
   _contains "$(cat $ROOT/docs/FAQ.md)" "字段 \[days\]"             "FAQ 含字段权限问答"
   _contains "$(cat $ROOT/docs/验收报告.md)" "v1.0.0"             "验收报告标 v1.0.0"
-  _contains "$(cat $ROOT/README.md)" "408/0"                    "README 已更新到 408/0"
+  _contains "$(cat $ROOT/README.md)" "410/0"                    "README 已更新到 410/0"
 
   # ─── 10. 操作审计自动留痕 ───
   echo ""
@@ -2075,6 +2075,19 @@ except Exception: pass
   _contains "$IMP" '"imported":1' "员工导入：新增 1 条"
   _contains "$IMP" '"skipped":1' "员工导入：重复工号跳过 1 条"
   python3 -c "import sqlite3;c=sqlite3.connect('$ROOT/oa-server/data/oa-dev.sqlite');c.execute(\"DELETE FROM hr_employee WHERE emp_no='__SMOKE_IMP__'\");c.commit()" 2>/dev/null || true
+
+  echo "── 29. 业务模块数据范围（item13/F：非管理员列表只见授权内数据）──"
+  # admin(超管,is_admin=1)看全部;zhangsan(数据范围=本人)只见本人归属记录。员工列表对比可证过滤生效。
+  EMP_ADMIN=$(curl -fsS -X POST "${AUTH_H[@]}" -H 'Content-Type: application/json' -d '{}' "http://127.0.0.1:$RUST_PORT/api/v1/hr/employees/search" | python3 -c 'import sys,json;print(json.load(sys.stdin)["data"]["total"])' 2>/dev/null)
+  EMP_ZS=$(curl -fsS -X POST -H "Authorization: Bearer $ZS_TOKEN" -H 'Content-Type: application/json' -d '{}' "http://127.0.0.1:$RUST_PORT/api/v1/hr/employees/search" | python3 -c 'import sys,json;print(json.load(sys.stdin)["data"]["total"])' 2>/dev/null)
+  if [[ -n "$EMP_ADMIN" && -n "$EMP_ZS" && "$EMP_ZS" -lt "$EMP_ADMIN" ]]; then
+    _pass "数据范围：员工列表 admin($EMP_ADMIN) > zhangsan本人($EMP_ZS)，业务模块过滤生效"
+  else
+    _fail "数据范围：员工列表未按范围过滤（admin=$EMP_ADMIN zhangsan=$EMP_ZS）"
+  fi
+  # 收文：zhangsan 未登记任何来文(created_by 维度)→ 应为 0，admin 可见全部
+  DOC_ZS=$(curl -fsS -H "Authorization: Bearer $ZS_TOKEN" "http://127.0.0.1:$RUST_PORT/api/v1/doc/incoming" | python3 -c 'import sys,json;print(len(json.load(sys.stdin)["data"]))' 2>/dev/null)
+  _eq "$DOC_ZS" "0" "数据范围：zhangsan 本人维度收文列表为空（created_by 过滤）"
 
   echo "── 19. 通知中心 / 个人资料 / 偏好 / 改密（右上角功能补真）──"
   # 通知列表（seed + 审批通知持久化，total≥1）

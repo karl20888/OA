@@ -132,7 +132,7 @@ pub struct EmpSearchReq {
 
 async fn search_employees(
     State(st): State<HrState>,
-    _u: AuthUser,
+    u: AuthUser,
     Json(req): Json<EmpSearchReq>,
 ) -> AppResult<ApiResponse<PageResult<EmployeeRow>>> {
     let page_no = req.page_no.unwrap_or(1).max(1);
@@ -140,6 +140,21 @@ async fn search_employees(
     let offset = (page_no - 1) * page_size;
 
     let mut cond = String::from(" WHERE deleted_at IS NULL");
+    // 数据范围注入（item13/F）：本人=员工本人账号(user_id)、本部门/含下级=dept_id；
+    // 超管/全部范围不加限制。hr_employee 无 company_id，公司档回退本人。
+    if let Some(ew) = oa_org::scope_where_for(
+        &st.pool,
+        u.user_id,
+        &oa_common::data_scope::ScopeCols {
+            id_col: "user_id",
+            dept_col: Some("dept_id"),
+            company_col: None,
+        },
+    )
+    .await?
+    {
+        cond.push_str(&ew);
+    }
     let mut binds: Vec<String> = vec![];
     if let Some(k) = req.keyword.as_ref().filter(|s| !s.is_empty()) {
         cond.push_str(" AND (emp_no LIKE ? OR real_name LIKE ? OR phone LIKE ?)");

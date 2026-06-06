@@ -1039,12 +1039,29 @@ pub struct TaskReq {
 
 async fn list_tasks(
     State(st): State<OfficeState>,
-    _u: AuthUser,
+    u: AuthUser,
 ) -> AppResult<ApiResponse<Vec<TaskRow>>> {
-    let rows = sqlx::query_as::<_, TaskRow>(
-        "SELECT id, title, assigner_name, assignee_id, assignee_name, priority, progress, status, due_date, instance_id, attachment_id, accept_remark, created_at
-         FROM admin_task ORDER BY id DESC LIMIT 500",
+    // 数据范围注入（item13/F）：本人=承办人(assignee_id)、本部门/含下级=dept_id;
+    // 超管/全部范围不加限制。会议室/用品/印章/车辆为全员共享台账,不做范围过滤。
+    let mut cond = String::new();
+    if let Some(ew) = oa_org::scope_where_for(
+        &st.pool,
+        u.user_id,
+        &oa_common::data_scope::ScopeCols {
+            id_col: "assignee_id",
+            dept_col: Some("dept_id"),
+            company_col: None,
+        },
     )
+    .await?
+    {
+        // 业务表无 deleted_at 基础 WHERE,首个条件用 WHERE 起头(片段形如 " AND ...")。
+        cond = format!(" WHERE 1=1{ew}");
+    }
+    let rows = sqlx::query_as::<_, TaskRow>(&format!(
+        "SELECT id, title, assigner_name, assignee_id, assignee_name, priority, progress, status, due_date, instance_id, attachment_id, accept_remark, created_at
+         FROM admin_task{cond} ORDER BY id DESC LIMIT 500"
+    ))
     .fetch_all(&st.pool)
     .await?;
     Ok(ApiResponse::ok(rows))
