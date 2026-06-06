@@ -30,6 +30,7 @@ pub fn doc_router(pool: DbPool) -> Router {
                 .delete(delete_outgoing),
         )
         .route("/outgoing/:id/issue", post(issue_outgoing))
+        .route("/outgoing/:id/submit", post(submit_outgoing))
         .route("/incoming", get(list_incoming).post(create_incoming))
         .route("/incoming/pending", get(pending_incoming))
         .route("/incoming/overdue", get(overdue_incoming))
@@ -265,6 +266,33 @@ async fn issue_outgoing(
     }
     Ok(ApiResponse::ok(
         serde_json::json!({ "ok": true, "status": "issued" }),
+    ))
+}
+
+/// 提交审批（高级流程节点）：草稿发文送 outgoing-doc 审批流（前端起实例并带 docId），
+/// 此处仅将台账状态置 reviewing(送审/核稿中)。审批通过后由 outbox 按 docId 回写 issued。
+async fn submit_outgoing(
+    State(st): State<DocState>,
+    u: AuthUser,
+    Path(id): Path<i64>,
+) -> AppResult<ApiResponse<serde_json::Value>> {
+    oa_org::ensure_perm(&st.pool, u.user_id, "doc.outgoing.write").await?;
+    let n = sqlx::query(&format!(
+        "UPDATE doc_outgoing SET status = 'reviewing', updated_by = ?, updated_at = {now}
+         WHERE id = ? AND deleted_at IS NULL AND status = 'draft'",
+        now = oa_infra::dialect::NOW
+    ))
+    .bind(u.user_id)
+    .bind(id)
+    .execute(&st.pool)
+    .await?
+    .rows_affected();
+    if n == 0 {
+        return Err(AppError::Business("仅草稿状态可提交审批".into()));
+    }
+    // 不写 doc_flow_log（该表 doc_type 固定 incoming，且审批轨迹由 Flowable 实例历史追溯）。
+    Ok(ApiResponse::ok(
+        serde_json::json!({ "ok": true, "status": "reviewing" }),
     ))
 }
 

@@ -95,6 +95,14 @@
             >
               <template #default="{ row }">
                 <el-button
+                  v-if="row.status === 'draft'"
+                  link
+                  type="warning"
+                  @click="submitOut(row)"
+                >
+                  提交审批
+                </el-button>
+                <el-button
                   v-if="row.status !== 'issued'"
                   link
                   type="primary"
@@ -574,6 +582,7 @@ import { ref, reactive, onMounted, computed } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { Plus } from '@element-plus/icons-vue'
 import { docApi, OUT_STATUS, IN_STATUS, DOC_FLOW_ACTION, type Outgoing, type Incoming, type DocFlowLog } from '@/api/doc'
+import { flowApi } from '@/api/flow'
 
 const tab = ref('out')
 const loading = ref(false)
@@ -607,6 +616,19 @@ async function saveOut() {
 }
 async function issue(row: Outgoing) {
   await docApi.issueOutgoing(row.id); ElMessage.success('已签发'); loadOut()
+}
+// 提交审批（高级流程节点）：起 outgoing-doc 流程(拟稿→核稿→签发,带 docId 关联台账)，
+// 并把台账置「核稿/送审中」；审批通过后后端 outbox 按 docId 自动回写 issued。
+async function submitOut(row: Outgoing) {
+  try {
+    await flowApi.startInstance({
+      processKey: 'outgoing-doc',
+      variables: { docId: row.id, title: row.title, docType: row.category || '', content: row.content || '' },
+    })
+    await docApi.submitOutgoing(row.id)
+    ElMessage.success('已提交审批，进入核稿/签发流程')
+    loadOut()
+  } catch (e) { /* 拦截器提示 */ }
 }
 async function delOut(row: Outgoing) {
   try { await ElMessageBox.confirm(`删除发文「${row.title}」？`, '提示', { type: 'warning' }); await docApi.removeOutgoing(row.id); ElMessage.success('已删除'); loadOut() } catch (e) {}

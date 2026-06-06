@@ -691,6 +691,27 @@ async fn write_specialized<'e>(
             .bind(outcome)
             .execute(&mut **tx)
             .await?;
+            // 打通公文台账（高级流程节点）：若由台账「提交审批」发起(带 docId),
+            // 审批结果回写 doc_outgoing —— 通过→已签发(issued)、驳回→退回草稿(draft)。
+            if let Some(doc_id) = i("docId") {
+                if outcome == "approve" {
+                    sqlx::query(&format!(
+                        "UPDATE doc_outgoing SET status = 'issued', issued_date = {today}
+                         WHERE id = ? AND deleted_at IS NULL",
+                        today = oa_infra::dialect::TODAY
+                    ))
+                    .bind(doc_id)
+                    .execute(&mut **tx)
+                    .await?;
+                } else {
+                    sqlx::query(
+                        "UPDATE doc_outgoing SET status = 'draft' WHERE id = ? AND deleted_at IS NULL",
+                    )
+                    .bind(doc_id)
+                    .execute(&mut **tx)
+                    .await?;
+                }
+            }
         }
         "supply-apply" => {
             sqlx::query(&format!(

@@ -66,6 +66,10 @@ export const docApi = {
   issueOutgoing(id: number) {
     return http.post<any, { ok: boolean }>(`/doc/outgoing/${id}/issue`)
   },
+  // 提交审批（高级流程节点）：台账状态置 reviewing；流程实例由前端用 flowApi.startInstance 发起
+  submitOutgoing(id: number) {
+    return http.post<any, { ok: boolean; status: string }>(`/doc/outgoing/${id}/submit`)
+  },
   removeOutgoing(id: number) {
     return http.delete<any, { ok: boolean }>(`/doc/outgoing/${id}`)
   },

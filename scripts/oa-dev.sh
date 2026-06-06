@@ -1427,7 +1427,7 @@ except Exception: print('no')
   _contains "$(cat $ROOT/docs/管理员手册.md)" "fieldPerm"        "管理员手册含 fieldPerm"
   _contains "$(cat $ROOT/docs/FAQ.md)" "字段 \[days\]"             "FAQ 含字段权限问答"
   _contains "$(cat $ROOT/docs/验收报告.md)" "v1.0.0"             "验收报告标 v1.0.0"
-  _contains "$(cat $ROOT/README.md)" "410/0"                    "README 已更新到 410/0"
+  _contains "$(cat $ROOT/README.md)" "413/0"                    "README 已更新到 413/0"
 
   # ─── 10. 操作审计自动留痕 ───
   echo ""
@@ -2088,6 +2088,17 @@ except Exception: pass
   # 收文：zhangsan 未登记任何来文(created_by 维度)→ 应为 0，admin 可见全部
   DOC_ZS=$(curl -fsS -H "Authorization: Bearer $ZS_TOKEN" "http://127.0.0.1:$RUST_PORT/api/v1/doc/incoming" | python3 -c 'import sys,json;print(len(json.load(sys.stdin)["data"]))' 2>/dev/null)
   _eq "$DOC_ZS" "0" "数据范围：zhangsan 本人维度收文列表为空（created_by 过滤）"
+
+  echo "── 30. 发文审批化（高级流程节点：台账拟稿→提交审批→签发，item4）──"
+  # 提交审批端点确定性断言（多节点审批+异步outbox回写已端到端验证，此处只验送审状态机）。
+  ODOC=$(curl -fsS -X POST "${AUTH_H[@]}" -H 'Content-Type: application/json' -d '{"title":"冒烟发文送审","category":"通知","content":"正文"}' "http://127.0.0.1:$RUST_PORT/api/v1/doc/outgoing")
+  ODID=$(echo "$ODOC" | python3 -c 'import sys,json;print(json.load(sys.stdin)["data"]["id"])' 2>/dev/null)
+  if [[ -n "$ODID" ]]; then _pass "发文审批化：台账拟稿返回 id=$ODID"; else _fail "拟稿异常：$ODOC"; fi
+  SUB=$(curl -fsS -X POST "${AUTH_H[@]}" "http://127.0.0.1:$RUST_PORT/api/v1/doc/outgoing/$ODID/submit")
+  _contains "$SUB" '"status":"reviewing"' "发文审批化：提交审批后台账置「核稿/送审中」"
+  SUB2=$(curl -fsS -X POST "${AUTH_H[@]}" "http://127.0.0.1:$RUST_PORT/api/v1/doc/outgoing/$ODID/submit")
+  _contains "$SUB2" '仅草稿' "发文审批化：非草稿重复提交被拒（状态机守卫）"
+  [ -n "$ODID" ] && curl -fsS -X DELETE "${AUTH_H[@]}" "http://127.0.0.1:$RUST_PORT/api/v1/doc/outgoing/$ODID" >/dev/null 2>&1 || true
 
   echo "── 19. 通知中心 / 个人资料 / 偏好 / 改密（右上角功能补真）──"
   # 通知列表（seed + 审批通知持久化，total≥1）
