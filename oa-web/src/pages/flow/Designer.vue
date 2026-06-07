@@ -45,10 +45,10 @@
         inline
         :model="meta"
       >
-        <el-form-item label="流程标识(英文)">
+        <el-form-item label="流程标识">
           <el-input
             v-model="meta.processKey"
-            placeholder="字母开头，如 my-flow"
+            placeholder="留空将自动生成"
             :disabled="!!draftId"
             style="width:200px"
           >
@@ -80,9 +80,9 @@
           >
             <el-option
               v-for="k in formKeyOptions"
-              :key="k"
-              :label="k"
-              :value="k"
+              :key="k.key"
+              :label="k.label"
+              :value="k.key"
             />
           </el-select>
         </el-form-item>
@@ -126,15 +126,9 @@ import { Document, Promotion, Back, Lock } from '@element-plus/icons-vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import BpmnModeler from '@/components/BpmnModeler.vue'
 import { draftApi, flowApi, formSchemaApi } from '@/api/flow'
+import { CATEGORY_OPTIONS } from '@/composables/useFlowLabels'
 import type { FormField, FormSchemaObj } from '@/components/DynamicForm.vue'
 
-const CATEGORY_OPTIONS = [
-  { label: '人事', value: 'hr' },
-  { label: '财务', value: 'fin' },
-  { label: '行政', value: 'adm' },
-  { label: '业务', value: 'biz' },
-  { label: '通用', value: 'common' },
-]
 const PROCESS_KEY_RE = /^[a-zA-Z][a-zA-Z0-9_-]*$/
 
 const route  = useRoute()
@@ -155,13 +149,21 @@ const meta = reactive({
   formKey:    '',
 })
 
-const formKeyOptions = ref<string[]>([])
+const formKeyOptions = ref<{ key: string; label: string }[]>([])
 const formFields = ref<FormField[]>([])
 
+// 下拉显示中文表单名（取 remark，去掉「预置」前缀）；value 仍是 formKey，回显/提交不变。
 async function loadFormKeys() {
   try {
     const list = await formSchemaApi.list()
-    formKeyOptions.value = Array.from(new Set((list || []).map(s => s.formKey)))
+    const seen = new Set<string>()
+    const opts: { key: string; label: string }[] = []
+    for (const s of (list || [])) {
+      if (seen.has(s.formKey)) continue
+      seen.add(s.formKey)
+      opts.push({ key: s.formKey, label: (s.remark || s.formKey).replace(/^预置/, '') })
+    }
+    formKeyOptions.value = opts
   } catch {
     formKeyOptions.value = []
   }
@@ -211,12 +213,20 @@ async function loadDeployed(key: string) {
   }
 }
 
+/** 自动生成 processKey（对用户隐藏）：wf + 36进制毫秒 + 3位随机，字母开头、唯一、合法。 */
+function genProcessKey(): string {
+  const rnd = Math.floor(Math.random() * 46656).toString(36).padStart(3, '0')
+  return 'wf' + Date.now().toString(36) + rnd
+}
+
 async function saveDraft() {
-  if (!meta.processKey || !meta.name) {
-    ElMessage.error('流程标识与名称必填'); return
-  }
-  if (!draftId.value && !PROCESS_KEY_RE.test(meta.processKey)) {
-    ElMessage.error('流程标识须字母开头，仅含字母/数字/下划线/连字符（不能有中文或空格）'); return
+  if (!meta.name) { ElMessage.error('流程名称必填'); return }
+  // processKey 对用户隐藏/可选：新建留空则自动生成；用户填了才校验格式
+  if (!draftId.value) {
+    if (!meta.processKey) meta.processKey = genProcessKey()
+    else if (!PROCESS_KEY_RE.test(meta.processKey)) {
+      ElMessage.error('流程标识须字母开头，仅含字母/数字/下划线/连字符（不能有中文或空格）'); return
+    }
   }
   saving.value = true
   try {

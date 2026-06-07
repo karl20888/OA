@@ -236,6 +236,7 @@ import { useRouter } from 'vue-router'
 import { flowApi, formSchemaApi, type FlowDefinition } from '@/api/flow'
 import DynamicForm, { type FormSchemaObj } from '@/components/DynamicForm.vue'
 import BpmnViewer from '@/components/BpmnViewer.vue'
+import { categoryLabel } from '@/composables/useFlowLabels'
 
 const router    = useRouter()
 const loading   = ref(false)
@@ -331,7 +332,7 @@ const groupedCats = computed(() => {
       key: d.key,
       name: d.name || d.key,
       icon: markRaw(ChatLineRound),
-      desc: d.description || `分类: ${d.category || 'biz'} · 版本 v${d.version}`,
+      desc: d.description || `分类: ${categoryLabel(d.category)} · 版本 v${d.version}`,
       monthCount: 0,
       deployed: true,
     }))

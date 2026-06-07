@@ -53,14 +53,6 @@
         inline
         :model="model"
       >
-        <el-form-item label="processKey *">
-          <el-input
-            v-model="model.processKey"
-            placeholder="英文起头，如 my-flow"
-            :disabled="!!draftId"
-            style="width: 200px"
-          />
-        </el-form-item>
         <el-form-item label="名称 *">
           <el-input
             v-model="model.name"
@@ -78,9 +70,9 @@
           >
             <el-option
               v-for="k in formKeyOptions"
-              :key="k"
-              :label="k"
-              :value="k"
+              :key="k.key"
+              :label="k.label"
+              :value="k.key"
             />
           </el-select>
         </el-form-item>
@@ -128,6 +120,7 @@ import { ElMessage, ElMessageBox } from 'element-plus'
 import { draftApi, formSchemaApi } from '@/api/flow'
 import { orgApi } from '@/api/org'
 import { useBpmnGenerator } from '@/composables/useBpmnGenerator'
+import { CATEGORY_OPTIONS } from '@/composables/useFlowLabels'
 import type { FlowWizardModel, WizardNode } from '@/types/flowWizard'
 import type { FormField, FormSchemaObj } from '@/components/DynamicForm.vue'
 import { useAuthStore } from '@/stores/auth'
@@ -138,14 +131,6 @@ const route = useRoute()
 const router = useRouter()
 const auth = useAuthStore()
 const { validateModel, generateBpmn } = useBpmnGenerator()
-
-const CATEGORY_OPTIONS = [
-  { label: '人事', value: 'hr' },
-  { label: '财务', value: 'fin' },
-  { label: '行政', value: 'adm' },
-  { label: '业务', value: 'biz' },
-  { label: '通用', value: 'common' },
-]
 
 const loading = ref(false)
 const saving = ref(false)
@@ -163,7 +148,7 @@ const model = reactive<FlowWizardModel>({
 const canAdvanced = computed(() => auth.hasPerm('flow.definition.write') || auth.hasPerm('*'))
 
 // ── 表单字段 ──
-const formKeyOptions = ref<string[]>([])
+const formKeyOptions = ref<{ key: string; label: string }[]>([])
 const formFields = ref<FormField[]>([])
 const fieldLabelMap = computed<Record<string, string>>(() => {
   const m: Record<string, string> = {}
@@ -171,10 +156,18 @@ const fieldLabelMap = computed<Record<string, string>>(() => {
   return m
 })
 
+// 下拉显示中文表单名（取 remark，去掉「预置」前缀）；value 仍是 formKey，回显/提交不变。
 async function loadFormKeys() {
   try {
     const list = await formSchemaApi.list()
-    formKeyOptions.value = Array.from(new Set((list || []).map(s => s.formKey)))
+    const seen = new Set<string>()
+    const opts: { key: string; label: string }[] = []
+    for (const s of (list || [])) {
+      if (seen.has(s.formKey)) continue
+      seen.add(s.formKey)
+      opts.push({ key: s.formKey, label: (s.remark || s.formKey).replace(/^预置/, '') })
+    }
+    formKeyOptions.value = opts
   } catch {
     formKeyOptions.value = []
   }
@@ -261,9 +254,16 @@ async function validateAndGen(): Promise<string | null> {
   }
 }
 
+/** 自动生成 processKey（对用户隐藏）：wf + 36进制毫秒 + 3位随机，字母开头、唯一、合法。 */
+function genProcessKey(): string {
+  const rnd = Math.floor(Math.random() * 46656).toString(36).padStart(3, '0')
+  return 'wf' + Date.now().toString(36) + rnd
+}
+
 async function saveDraft() {
   saving.value = true
   try {
+    if (!draftId.value && !model.processKey) model.processKey = genProcessKey()
     const xml = await validateAndGen()
     if (!xml) return
     const wizardModel = JSON.stringify(model)

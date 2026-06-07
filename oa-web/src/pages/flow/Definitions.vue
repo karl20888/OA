@@ -57,24 +57,18 @@
           label="#"
         />
         <el-table-column
-          label="processKey"
-          prop="key"
-          width="180"
-        >
-          <template #default="{ row }">
-            <code class="mono">{{ row.key }}</code>
-          </template>
-        </el-table-column>
-        <el-table-column
           label="名称"
           prop="name"
           min-width="180"
         />
         <el-table-column
           label="分类"
-          prop="category"
           width="120"
-        />
+        >
+          <template #default="{ row }">
+            {{ categoryLabel(row.category) }}
+          </template>
+        </el-table-column>
         <el-table-column
           label="版本"
           prop="version"
@@ -82,15 +76,6 @@
         >
           <template #default="{ row }">
             v{{ row.version }}
-          </template>
-        </el-table-column>
-        <el-table-column
-          label="部署 ID"
-          prop="deploymentId"
-          width="200"
-        >
-          <template #default="{ row }">
-            <code class="mono">{{ row.deploymentId.slice(0, 16) }}…</code>
           </template>
         </el-table-column>
         <el-table-column
@@ -140,9 +125,9 @@
         <el-button
           type="primary"
           :icon="Plus"
-          @click="openCreateDraft"
+          @click="newFlow"
         >
-          新增草稿
+          新建流程
         </el-button>
       </div>
       <el-table
@@ -156,24 +141,18 @@
           label="#"
         />
         <el-table-column
-          label="processKey"
-          prop="processKey"
-          width="160"
-        >
-          <template #default="{ row }">
-            <code class="mono">{{ row.processKey }}</code>
-          </template>
-        </el-table-column>
-        <el-table-column
           label="名称"
           prop="name"
           min-width="160"
         />
         <el-table-column
           label="分类"
-          prop="category"
           width="100"
-        />
+        >
+          <template #default="{ row }">
+            {{ categoryLabel(row.category) }}
+          </template>
+        </el-table-column>
         <el-table-column
           label="状态"
           width="100"
@@ -251,10 +230,10 @@
         :model="draftForm"
         label-width="100px"
       >
-        <el-form-item label="processKey *">
+        <el-form-item label="流程标识 *">
           <el-input
             v-model="draftForm.processKey"
-            placeholder="如 leave / expense（已部署后变成新版本）"
+            placeholder="流程的唯一英文标识，如 leave / expense（部署后再用同标识即生成新版本）"
             :disabled="!!editingId"
           />
         </el-form-item>
@@ -265,10 +244,17 @@
           />
         </el-form-item>
         <el-form-item label="分类">
-          <el-input
+          <el-select
             v-model="draftForm.category"
-            placeholder="hr / fin / adm / biz / common"
-          />
+            style="width: 100%"
+          >
+            <el-option
+              v-for="c in CATEGORY_OPTIONS"
+              :key="c.value"
+              :label="c.label"
+              :value="c.value"
+            />
+          </el-select>
         </el-form-item>
         <el-form-item label="备注">
           <el-input
@@ -313,14 +299,21 @@
         <el-form-item label="名称">
           <el-input
             v-model="deployForm.name"
-            placeholder="例如 ad-hoc-process"
+            placeholder="例如 临时审批流程"
           />
         </el-form-item>
         <el-form-item label="分类">
-          <el-input
+          <el-select
             v-model="deployForm.category"
-            placeholder="biz / hr / ..."
-          />
+            style="width: 100%"
+          >
+            <el-option
+              v-for="c in CATEGORY_OPTIONS"
+              :key="c.value"
+              :label="c.label"
+              :value="c.value"
+            />
+          </el-select>
         </el-form-item>
         <el-form-item label="BPMN XML *">
           <el-input
@@ -367,6 +360,7 @@ import { useRouter } from 'vue-router'
 import { Refresh, Upload, Plus } from '@element-plus/icons-vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { flowApi, draftApi, type FlowDefinition, type FlowDraftSummary, type FlowDraft } from '@/api/flow'
+import { categoryLabel, CATEGORY_OPTIONS } from '@/composables/useFlowLabels'
 
 const router = useRouter()
 
@@ -414,14 +408,10 @@ const draftForm   = reactive<{ processKey: string; name: string; category: strin
   processKey: '', name: '', category: 'biz', remark: '', bpmnXml: '',
 })
 
-function openCreateDraft() {
-  editingId.value = null
-  draftForm.processKey = ''
-  draftForm.name = ''
-  draftForm.category = 'biz'
-  draftForm.remark = ''
-  draftForm.bpmnXml = bpmnTemplate('new-process', '新流程')
-  draftDialog.value = true
+// 「新建流程」走友好向导（无需懂 BPMN，processKey 后台自动生成）。
+// 手贴 XML 的草稿对话框仅保留给「XML 编辑」已有草稿这一高级场景。
+function newFlow() {
+  router.push('/flow/designer')
 }
 
 async function openEditDraft(row: FlowDraftSummary) {
@@ -499,11 +489,15 @@ async function submitDeploy() {
   } finally { submitting.value = false }
 }
 
+// 注意：必须带 <bpmndi:BPMNDiagram> 图形坐标，否则 bpmn-js 画布报 "no diagram to display" 白板。
 function bpmnTemplate(key: string, name: string): string {
   return `<?xml version="1.0" encoding="UTF-8"?>
 <definitions xmlns="http://www.omg.org/spec/BPMN/20100524/MODEL"
              xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
              xmlns:flowable="http://flowable.org/bpmn"
+             xmlns:bpmndi="http://www.omg.org/spec/BPMN/20100524/DI"
+             xmlns:dc="http://www.omg.org/spec/DD/20100524/DC"
+             xmlns:di="http://www.omg.org/spec/DD/20100524/DI"
              targetNamespace="http://tianxing-oa.com/processes">
   <process id="${key}" name="${name}" isExecutable="true">
     <startEvent id="start" name="开始"/>
@@ -513,6 +507,27 @@ function bpmnTemplate(key: string, name: string): string {
     <sequenceFlow id="f2" sourceRef="task1" targetRef="end"/>
     <endEvent id="end" name="结束"/>
   </process>
+  <bpmndi:BPMNDiagram id="diagram">
+    <bpmndi:BPMNPlane id="plane" bpmnElement="${key}">
+      <bpmndi:BPMNShape id="start_di" bpmnElement="start">
+        <dc:Bounds x="150" y="120" width="36" height="36"/>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="task1_di" bpmnElement="task1">
+        <dc:Bounds x="240" y="103" width="110" height="70"/>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="end_di" bpmnElement="end">
+        <dc:Bounds x="410" y="120" width="36" height="36"/>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNEdge id="f1_di" bpmnElement="f1">
+        <di:waypoint x="186" y="138"/>
+        <di:waypoint x="240" y="138"/>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="f2_di" bpmnElement="f2">
+        <di:waypoint x="350" y="138"/>
+        <di:waypoint x="410" y="138"/>
+      </bpmndi:BPMNEdge>
+    </bpmndi:BPMNPlane>
+  </bpmndi:BPMNDiagram>
 </definitions>`
 }
 
