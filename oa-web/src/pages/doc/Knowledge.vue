@@ -587,6 +587,8 @@ onMounted(async () => {
 </script>
 
 <style scoped lang="scss">
+@use '@/styles/variables.scss' as *;
+
 .kb-page {
   display: flex;
   gap: $sp-4;
