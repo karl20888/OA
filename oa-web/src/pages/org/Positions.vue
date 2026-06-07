@@ -371,7 +371,7 @@ onMounted(load)
       >
         <el-table-column
           prop="id"
-          label="ID"
+          label="序号"
           width="70"
         />
         <el-table-column

@@ -43,13 +43,13 @@
           min-width="280"
         >
           <template #default="{ row }">
-            <a class="link">{{ row.title || row.processKey }}</a>
+            <a class="link">{{ row.title || processName(row.processKey) }}</a>
             <div class="cell-meta">
               <el-tag
                 size="small"
                 type="primary"
               >
-                {{ row.processKey }}
+                {{ processName(row.processKey) }}
               </el-tag>
               <el-tag
                 v-if="!row.readAt"
@@ -68,14 +68,6 @@
         >
           <template #default="{ row }">
             {{ nameOf(row.fromUserId) }}
-          </template>
-        </el-table-column>
-        <el-table-column
-          label="实例"
-          width="160"
-        >
-          <template #default="{ row }">
-            <code class="mono">{{ row.instanceId.slice(0, 12) }}…</code>
           </template>
         </el-table-column>
         <el-table-column
@@ -106,6 +98,7 @@ import { ref, onActivated } from 'vue'
 import { ccApi, type FlowCc } from '@/api/flow'
 import ApprovalDrawer from '@/components/flow/ApprovalDrawer.vue'
 import { useUserNames } from '@/composables/useUserNames'
+import { processName } from '@/composables/useFlowLabels'
 
 const { nameOf, preload } = useUserNames()
 

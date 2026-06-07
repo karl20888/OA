@@ -31,14 +31,6 @@
             />
           </el-select>
         </el-form-item>
-        <el-form-item label="业务键">
-          <el-input
-            v-model="filter.businessKey"
-            placeholder="businessKey"
-            clearable
-            style="width:200px"
-          />
-        </el-form-item>
         <el-form-item label="状态">
           <el-select
             v-model="filter.status"
@@ -102,26 +94,26 @@
               class="link"
               @click="goDetail(row)"
             >{{ row.processName || row.processKey }}</a>
-            <div class="muted small">
-              {{ row.processKey }}
-            </div>
           </template>
         </el-table-column>
         <el-table-column
-          label="业务键"
-          prop="businessKey"
-          min-width="180"
+          label="当前步骤"
+          min-width="160"
         >
           <template #default="{ row }">
-            <span class="mono">{{ row.businessKey || '—' }}</span>
-          </template>
-        </el-table-column>
-        <el-table-column
-          label="实例 ID"
-          width="160"
-        >
-          <template #default="{ row }">
-            <code class="mono">{{ row.id.slice(0,12) }}…</code>
+            <span v-if="row.status === 'running'">
+              <el-tag
+                size="small"
+                type="warning"
+                effect="plain"
+              >
+                {{ row.currentNode || '处理中' }}
+              </el-tag>
+            </span>
+            <span
+              v-else
+              class="muted"
+            >已结束</span>
           </template>
         </el-table-column>
         <el-table-column
@@ -154,7 +146,6 @@
           label="操作"
           width="180"
           align="center"
-          fixed="right"
         >
           <template #default="{ row }">
             <el-button
@@ -214,9 +205,8 @@ const loading = ref(false)
 const rows    = ref<FlowInstance[]>([])
 const total   = ref(0)
 const page    = reactive({ current: 1, size: 20 })
-const filter  = reactive<{ processKey: string; businessKey: string; status: 'running' | 'completed' | 'terminated' | '' }>({
+const filter  = reactive<{ processKey: string; status: 'running' | 'completed' | 'terminated' | '' }>({
   processKey: '',
-  businessKey: '',
   status:     '',
 })
 
@@ -233,7 +223,6 @@ async function load() {
     const r = await flowApi.searchInstances({
       applicantId: me,
       processKey:  filter.processKey || undefined,
-      businessKey: filter.businessKey || undefined,
       status:      (filter.status as any) || 'all',
       page:        page.current,
       pageSize:    page.size,
@@ -247,7 +236,6 @@ async function load() {
 
 function reset() {
   filter.processKey = ''
-  filter.businessKey = ''
   filter.status = ''
   page.current = 1
   load()

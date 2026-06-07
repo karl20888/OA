@@ -138,7 +138,7 @@
         </el-table-column>
         <el-table-column
           prop="ip"
-          label="IP"
+          label="来源IP"
           width="130"
         >
           <template #default="{ row }">

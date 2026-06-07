@@ -137,19 +137,14 @@
               <a
                 class="link"
                 @click="openDrawer(row)"
-              >{{ row.processName || row.processKey }} · {{ row.name }}</a>
+              >{{ row.processName || processName(row.processKey) }} · {{ row.name }}</a>
               <div class="cell-meta">
                 <el-tag
                   size="small"
                   type="primary"
                 >
-                  {{ row.processKey }}
+                  {{ processName(row.processKey) }}
                 </el-tag>
-                <span class="muted">实例 {{ shortId(row.processInstanceId) }}</span>
-                <span
-                  v-if="row.businessKey"
-                  class="muted"
-                >业务键 {{ row.businessKey }}</span>
               </div>
             </div>
           </template>
@@ -168,7 +163,7 @@
                   {{ applicant(row) }}
                 </div>
                 <div class="cu-dept">
-                  节点 {{ row.nodeKey }}
+                  当前节点：{{ row.name }}
                 </div>
               </div>
             </div>
@@ -330,6 +325,7 @@ import ApprovalDrawer from '@/components/flow/ApprovalDrawer.vue'
 import UserPicker from '@/components/flow/UserPicker.vue'
 import { useTaskActions } from '@/composables/useTaskActions'
 import { useUserNames } from '@/composables/useUserNames'
+import { processName } from '@/composables/useFlowLabels'
 
 const loading = ref(false)
 const rows = ref<FlowTask[]>([])
@@ -444,10 +440,6 @@ function applicant(row: FlowTask): string {
 function avatarChar(row: FlowTask): string {
   const a = applicant(row)
   return a.charAt(0).toUpperCase()
-}
-
-function shortId(id: string): string {
-  return id ? id.slice(0, 8) : '—'
 }
 
 function fmtTime(t: string): string {

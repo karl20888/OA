@@ -95,7 +95,7 @@
               disabled
             />
           </el-form-item>
-          <el-form-item label="ID">
+          <el-form-item label="节点标识">
             <el-input
               v-model="selectedId"
               @change="onIdChange"

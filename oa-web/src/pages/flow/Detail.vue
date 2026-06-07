@@ -12,8 +12,7 @@
           v-if="inst"
           class="page-subtitle"
         >
-          {{ inst.processName || inst.processKey }} · 实例
-          <span class="mono">{{ id.slice(0, 12) }}…</span>
+          {{ inst.processName || processName(inst.processKey) }}
         </p>
       </div>
       <el-button
@@ -40,14 +39,6 @@
               >
                 {{ statusLabel(inst.status) }}
               </el-tag>
-            </div>
-          </div>
-          <div class="kpi-item">
-            <div class="kpi-label">
-              业务键
-            </div>
-            <div class="kpi-value mono">
-              {{ inst.businessKey || '—' }}
             </div>
           </div>
           <div class="kpi-item">
@@ -117,9 +108,9 @@
               <el-descriptions-item
                 v-for="(v, k) in displayVars"
                 :key="k"
-                :label="k"
+                :label="fieldLabel(String(k))"
               >
-                <span class="mono">{{ fmtValue(v) }}</span>
+                <span>{{ fmtValue(v) }}</span>
               </el-descriptions-item>
             </el-descriptions>
             <el-empty
@@ -144,14 +135,6 @@
                 label="节点"
                 prop="name"
               />
-              <el-table-column
-                label="nodeKey"
-                prop="nodeKey"
-              >
-                <template #default="{ row }">
-                  <code class="mono">{{ row.nodeKey }}</code>
-                </template>
-              </el-table-column>
               <el-table-column
                 label="受理人"
                 prop="assignee"
@@ -372,6 +355,7 @@ import UserPicker from '@/components/flow/UserPicker.vue'
 import { useAuthStore } from '@/stores/auth'
 import { useTaskActions } from '@/composables/useTaskActions'
 import { useUserNames } from '@/composables/useUserNames'
+import { processName, fieldLabel } from '@/composables/useFlowLabels'
 
 const auth   = useAuthStore()
 const route  = useRoute()
@@ -432,7 +416,7 @@ onActivated(load)
 const displayVars = computed(() => {
   const v = inst.value?.variables || {}
   // 不显示内部跟踪字段
-  const skip = new Set(['lastOutcome', 'lastApprover'])
+  const skip = new Set(['lastOutcome', 'lastApprover', 'applicantId', 'applicantUsername', 'rawVars'])
   const out: Record<string, any> = {}
   for (const [k, val] of Object.entries(v)) {
     if (!skip.has(k)) out[k] = val

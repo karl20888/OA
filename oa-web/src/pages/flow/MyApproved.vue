@@ -56,18 +56,7 @@
             <a
               class="link"
               @click="goDetail(row)"
-            >{{ row.processName || row.processKey }}</a>
-            <div class="muted small">
-              {{ row.processKey }}
-            </div>
-          </template>
-        </el-table-column>
-        <el-table-column
-          label="业务键"
-          width="200"
-        >
-          <template #default="{ row }">
-            <code class="mono">{{ row.businessKey || '—' }}</code>
+            >{{ row.processName || processNameOf(row.processKey) }}</a>
           </template>
         </el-table-column>
         <el-table-column
@@ -143,6 +132,7 @@ import { reactive, ref, onActivated } from 'vue'
 import { Refresh } from '@element-plus/icons-vue'
 import http from '@/api/client'
 import ApprovalDrawer from '@/components/flow/ApprovalDrawer.vue'
+import { processName } from '@/composables/useFlowLabels'
 
 interface ApprovedInstance {
   id: string
@@ -162,7 +152,7 @@ const processKeys = ref<string[]>([])
 // processKey → 中文流程名（从已加载行收集，供过滤下拉显示）
 const processNameMap = reactive<Record<string, string>>({})
 function processNameOf(key: string): string {
-  return processNameMap[key] || key
+  return processNameMap[key] || processName(key)
 }
 const page = reactive({ current: 1, size: 20 })
 

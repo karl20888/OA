@@ -50,11 +50,11 @@
           min-width="180"
         >
           <template #default="{ row }">
-            <span>user-{{ row.fromUserId }}</span>
+            <span>{{ nameOf(row.fromUserId) }}</span>
             <el-icon style="margin:0 6px;vertical-align:middle">
               <ArrowRight />
             </el-icon>
-            <span>user-{{ row.toUserId }}</span>
+            <span>{{ nameOf(row.toUserId) }}</span>
           </template>
         </el-table-column>
         <el-table-column
@@ -68,7 +68,7 @@
               type="primary"
               effect="plain"
             >
-              {{ row.processKey }}
+              {{ processName(row.processKey) }}
             </el-tag>
             <span
               v-else
@@ -163,18 +163,27 @@
         label-width="110px"
       >
         <el-form-item label="受托人 *">
-          <el-input
-            v-model.number="form.toUserId"
-            type="number"
-            placeholder="user ID（如 2, 3, 4, 5, 6, 7）"
+          <UserSelect
+            v-model="form.toUserId"
+            placeholder="搜索并选择代审同事"
+            style="width:100%"
           />
         </el-form-item>
-        <el-form-item label="流程 key">
-          <el-input
+        <el-form-item label="委托流程">
+          <el-select
             v-model="form.processKey"
             placeholder="留空 = 所有流程"
             clearable
-          />
+            filterable
+            style="width:100%"
+          >
+            <el-option
+              v-for="d in defs"
+              :key="d.key"
+              :label="d.name"
+              :value="d.key"
+            />
+          </el-select>
         </el-form-item>
         <el-form-item label="生效区间 *">
           <el-date-picker
@@ -213,15 +222,25 @@
 </template>
 
 <script setup lang="ts">
-import { reactive, ref, onActivated } from 'vue'
+import { reactive, ref, onActivated, onMounted } from 'vue'
 import { Plus, ArrowRight } from '@element-plus/icons-vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { delegateApi, type Delegate } from '@/api/flow'
+import { delegateApi, flowApi, type Delegate, type FlowDefinition } from '@/api/flow'
+import UserSelect from '@/components/common/UserSelect.vue'
+import { useUserNames } from '@/composables/useUserNames'
+import { processName } from '@/composables/useFlowLabels'
 
+const { nameOf, preload } = useUserNames()
 const loading = ref(false)
 const submitting = ref(false)
 const rows = ref<Delegate[]>([])
 const scope = ref<'mine' | 'to-me'>('mine')
+
+// 委托流程下拉候选（替代手敲 processKey）
+const defs = ref<FlowDefinition[]>([])
+async function loadDefs() {
+  try { defs.value = await flowApi.listDefinitions() } catch { /* 拦截器已提示 */ }
+}
 
 const dialogVisible = ref(false)
 const dateRange     = ref<[string, string] | null>(null)
@@ -235,6 +254,7 @@ async function load() {
   loading.value = true
   try {
     rows.value = await delegateApi.list(scope.value)
+    preload(rows.value.flatMap(r => [r.fromUserId, r.toUserId]).filter((x): x is number => x != null))
   } finally {
     loading.value = false
   }
@@ -249,7 +269,7 @@ function openCreate() {
 }
 
 async function submit() {
-  if (!form.toUserId) { ElMessage.error('受托人 user ID 必填'); return }
+  if (!form.toUserId) { ElMessage.error('请选择受托人'); return }
   if (!dateRange.value || !dateRange.value[0] || !dateRange.value[1]) {
     ElMessage.error('生效区间必填'); return
   }
@@ -278,12 +298,14 @@ async function onToggle(row: Delegate, status: number) {
 
 async function onDelete(row: Delegate) {
   try {
-    await ElMessageBox.confirm(`删除委托 user-${row.fromUserId} → user-${row.toUserId}？`, '删除', { type: 'warning' })
+    await ElMessageBox.confirm(`删除委托 ${nameOf(row.fromUserId)} → ${nameOf(row.toUserId)}？`, '删除', { type: 'warning' })
     await delegateApi.remove(row.id)
     ElMessage.success('已删除')
     load()
   } catch { /* */ }
 }
+
+onMounted(loadDefs)
 
 function effective(row: Delegate): boolean {
   if (row.status !== 1) return false

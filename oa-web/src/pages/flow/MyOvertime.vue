@@ -6,7 +6,7 @@
           我的加班
         </h2>
         <p class="page-subtitle">
-          已审批通过的加班记录（流程结束后由 outbox 自动回写 biz_overtime_record）
+          流程审批通过后自动生成的加班记录
         </p>
       </div>
       <div class="hd-actions">
@@ -83,29 +83,26 @@
           </template>
         </el-table-column>
         <el-table-column
-          label="业务键"
-          width="200"
-        >
-          <template #default="{ row }">
-            <code class="mono">{{ row.businessKey || '—' }}</code>
-          </template>
-        </el-table-column>
-        <el-table-column
-          label="实例"
-          width="160"
-        >
-          <template #default="{ row }">
-            <a
-              class="link"
-              @click="goDetail(row)"
-            ><code class="mono">{{ row.instanceId.slice(0,12) }}…</code></a>
-          </template>
-        </el-table-column>
-        <el-table-column
           label="完成时间"
           prop="approvedAt"
           width="180"
         />
+        <el-table-column
+          label="操作"
+          width="100"
+          align="center"
+        >
+          <template #default="{ row }">
+            <el-button
+              size="small"
+              type="primary"
+              plain
+              @click="goDetail(row)"
+            >
+              查看
+            </el-button>
+          </template>
+        </el-table-column>
       </el-table>
     </div>
 

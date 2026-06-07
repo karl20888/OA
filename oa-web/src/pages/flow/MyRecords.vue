@@ -68,7 +68,7 @@
               size="small"
               type="primary"
             >
-              {{ row.processKey }}
+              {{ processName(row.processKey) }}
             </el-tag>
           </template>
         </el-table-column>
@@ -95,7 +95,7 @@
               <el-descriptions-item
                 v-for="p in summarize(row.payload)"
                 :key="p.k"
-                :label="p.k"
+                :label="fieldLabel(p.k)"
               >
                 {{ p.v }}
               </el-descriptions-item>
@@ -117,29 +117,26 @@
           </template>
         </el-table-column>
         <el-table-column
-          label="业务键"
-          width="200"
-        >
-          <template #default="{ row }">
-            <code class="mono">{{ row.businessKey || '—' }}</code>
-          </template>
-        </el-table-column>
-        <el-table-column
-          label="实例"
-          width="160"
-        >
-          <template #default="{ row }">
-            <a
-              class="link"
-              @click="goDetail(row)"
-            ><code class="mono">{{ row.instanceId.slice(0,12) }}…</code></a>
-          </template>
-        </el-table-column>
-        <el-table-column
           label="完成时间"
           prop="approvedAt"
           width="180"
         />
+        <el-table-column
+          label="操作"
+          width="100"
+          align="center"
+        >
+          <template #default="{ row }">
+            <el-button
+              size="small"
+              type="primary"
+              plain
+              @click="goDetail(row)"
+            >
+              查看
+            </el-button>
+          </template>
+        </el-table-column>
       </el-table>
 
       <el-pagination
@@ -169,6 +166,7 @@ import { Refresh } from '@element-plus/icons-vue'
 import http from '@/api/client'
 import ApprovalDrawer from '@/components/flow/ApprovalDrawer.vue'
 import { useUserNames } from '@/composables/useUserNames'
+import { processName, fieldLabel } from '@/composables/useFlowLabels'
 
 interface GenericRow {
   id: number
@@ -183,14 +181,14 @@ interface GenericRow {
 }
 
 const PROCESS_KEYS = [
-  { label: '入职 entry',                 value: 'entry' },
-  { label: '离职 resignation',           value: 'resignation' },
-  { label: '出差 business-trip',         value: 'business-trip' },
-  { label: '用印 seal-apply',            value: 'seal-apply' },
-  { label: '用车 vehicle-apply',         value: 'vehicle-apply' },
-  { label: '用品申领 supply-apply',      value: 'supply-apply' },
-  { label: '合同审批 contract-approve',  value: 'contract-approve' },
-  { label: '对外发文 outgoing-doc',      value: 'outgoing-doc' },
+  { label: '入职申请',   value: 'entry' },
+  { label: '离职申请',   value: 'resignation' },
+  { label: '出差申请',   value: 'business-trip' },
+  { label: '用印申请',   value: 'seal-apply' },
+  { label: '用车申请',   value: 'vehicle-apply' },
+  { label: '用品申领',   value: 'supply-apply' },
+  { label: '合同审批',   value: 'contract-approve' },
+  { label: '对外发文',   value: 'outgoing-doc' },
 ]
 
 const loading = ref(false)

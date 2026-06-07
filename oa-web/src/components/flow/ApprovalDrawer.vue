@@ -21,18 +21,18 @@
           class="ad-sec"
         >
           <el-descriptions-item label="流程">
-            {{ instance.processName || instance.processKey }}
+            {{ instance.processName || processName(instance.processKey) }}
           </el-descriptions-item>
           <el-descriptions-item label="状态">
             <el-tag :type="statusType(instance.status)">
               {{ statusLabel(instance.status) }}
             </el-tag>
           </el-descriptions-item>
-          <el-descriptions-item label="发起时间">
+          <el-descriptions-item
+            label="发起时间"
+            :span="2"
+          >
             {{ fmtTime(instance.startTime) }}
-          </el-descriptions-item>
-          <el-descriptions-item label="业务键">
-            <span class="mono">{{ instance.businessKey || '—' }}</span>
           </el-descriptions-item>
         </el-descriptions>
 
@@ -50,9 +50,9 @@
             <el-descriptions-item
               v-for="(v, k) in displayVars"
               :key="k"
-              :label="String(k)"
+              :label="fieldLabel(String(k))"
             >
-              <span class="mono">{{ fmtValue(v) }}</span>
+              <span>{{ fmtValue(v) }}</span>
             </el-descriptions-item>
           </el-descriptions>
           <el-empty
@@ -247,6 +247,7 @@ import { useAuthStore } from '@/stores/auth'
 import { useInstanceDetail } from '@/composables/useInstanceDetail'
 import { useTaskActions } from '@/composables/useTaskActions'
 import { useUserNames } from '@/composables/useUserNames'
+import { processName, fieldLabel } from '@/composables/useFlowLabels'
 import type { FlowTask } from '@/api/flow'
 
 const props = withDefaults(defineProps<{
@@ -313,13 +314,13 @@ const finishedNodeKeys = computed(() => {
 })
 
 const drawerTitle = computed(() => {
-  const base = instance.value ? (instance.value.processName || instance.value.processKey) : '流程详情'
+  const base = instance.value ? (instance.value.processName || processName(instance.value.processKey)) : '流程详情'
   return props.mode === 'act' ? `审批 · ${base}` : `查看 · ${base}`
 })
 
 const displayVars = computed(() => {
   const v = instance.value?.variables || {}
-  const skip = new Set(['lastOutcome', 'lastApprover'])
+  const skip = new Set(['lastOutcome', 'lastApprover', 'applicantId', 'applicantUsername', 'rawVars'])
   const out: Record<string, any> = {}
   for (const [k, val] of Object.entries(v)) if (!skip.has(k)) out[k] = val
   return out

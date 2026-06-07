@@ -6,7 +6,7 @@
           我的请假记录
         </h2>
         <p class="page-subtitle">
-          流程审批通过后由业务模块自动回写（biz_leave_record）
+          流程审批通过后自动生成的请假记录
         </p>
       </div>
       <div class="hd-actions">
@@ -79,29 +79,26 @@
           </template>
         </el-table-column>
         <el-table-column
-          label="业务键"
-          width="200"
-        >
-          <template #default="{ row }">
-            <code class="mono">{{ row.businessKey || '—' }}</code>
-          </template>
-        </el-table-column>
-        <el-table-column
-          label="实例"
-          width="160"
-        >
-          <template #default="{ row }">
-            <a
-              class="link"
-              @click="goDetail(row)"
-            ><code class="mono">{{ row.instanceId.slice(0,12) }}…</code></a>
-          </template>
-        </el-table-column>
-        <el-table-column
           label="完成时间"
           width="180"
           prop="approvedAt"
         />
+        <el-table-column
+          label="操作"
+          width="100"
+          align="center"
+        >
+          <template #default="{ row }">
+            <el-button
+              size="small"
+              type="primary"
+              plain
+              @click="goDetail(row)"
+            >
+              查看
+            </el-button>
+          </template>
+        </el-table-column>
       </el-table>
     </div>
 

@@ -42,7 +42,7 @@
           >
             <el-table-column
               prop="appKey"
-              label="AppKey"
+              label="应用标识"
               width="280"
             />
             <el-table-column

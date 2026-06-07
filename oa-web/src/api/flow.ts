@@ -44,6 +44,7 @@ export interface FlowInstance {
   startTime: string
   endTime?: string
   status: 'running' | 'completed' | 'terminated'
+  currentNode?: string | null   // 进行中实例的当前步骤节点名（已结束为 null）
 }
 
 export interface FlowInstanceDetail extends FlowInstance {

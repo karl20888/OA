@@ -84,7 +84,7 @@
     >
       <grid-layout
         ref="gridRef"
-        v-model:layout="gridLayout"
+        v-model:layout="layoutModel"
         :col-num="12"
         :row-height="ROW_H"
         :margin="[16, 16]"
@@ -97,7 +97,7 @@
         :use-css-transforms="true"
       >
         <grid-item
-          v-for="c in gridLayout"
+          v-for="c in layoutModel"
           :key="c.i"
           :i="c.i"
           :x="c.x"
@@ -127,7 +127,7 @@
 
       <!-- 空态 -->
       <div
-        v-if="loaded && !gridLayout.length && !editMode"
+        v-if="loaded && !layoutModel.length && !editMode"
         class="wb-empty"
       >
         <el-empty :description="layout.length ? '当前门户维度下暂无对应卡片，切换门户或添加卡片试试' : '工作台还是一张白纸，添加几张卡片吧'">
@@ -248,7 +248,7 @@ const displayLayout = computed(() => layout.value.filter(inPortal))
 
 // 栅格绑定：编辑态用全量 layout（保证拖拽/缩放/拖入双向同步），
 // 非编辑态用门户过滤后的子集（只改展示口径，不污染已保存布局）。
-const gridLayout = computed<WorkbenchCardLayout[]>({
+const layoutModel = computed<WorkbenchCardLayout[]>({
   get: () => (editMode.value ? layout.value : displayLayout.value),
   set: (val) => { if (editMode.value) layout.value = val },
 })

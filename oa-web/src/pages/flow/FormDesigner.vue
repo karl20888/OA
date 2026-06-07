@@ -37,10 +37,10 @@
 
     <div class="oa-card meta">
       <el-form inline>
-        <el-form-item label="formKey *">
+        <el-form-item label="表单标识 *">
           <el-input
             v-model="formKey"
-            placeholder="如 leave_v1"
+            placeholder="表单唯一标识，如 leave_v1"
             style="width:240px"
           />
         </el-form-item>

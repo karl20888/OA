@@ -233,6 +233,28 @@ public class FlowInstanceService {
         long total = hq.count();
         List<HistoricProcessInstance> items = hq.listPage((page - 1) * pageSize, pageSize);
 
+        // 进行中实例：批量查活动任务，聚合出「当前步骤」节点名（避免逐条 N+1）。
+        List<String> runningIds = new ArrayList<>();
+        for (HistoricProcessInstance h : items) {
+            if (h.getEndTime() == null) runningIds.add(h.getId());
+        }
+        Map<String, String> currentNodeByInstance = new HashMap<>();
+        if (!runningIds.isEmpty()) {
+            for (Task t : taskService.createTaskQuery().processInstanceIdIn(runningIds).list()) {
+                String nodeName = t.getName();
+                if (nodeName == null || nodeName.isEmpty()) {
+                    BpmnModel model = repositoryService.getBpmnModel(t.getProcessDefinitionId());
+                    if (model != null) {
+                        FlowElement el = model.getFlowElement(t.getTaskDefinitionKey());
+                        if (el != null) nodeName = el.getName();
+                    }
+                }
+                if (nodeName == null || nodeName.isEmpty()) nodeName = t.getTaskDefinitionKey();
+                currentNodeByInstance.merge(t.getProcessInstanceId(), nodeName,
+                        (a, b) -> a + "、" + b);
+            }
+        }
+
         List<Map<String, Object>> out = new ArrayList<>(items.size());
         for (HistoricProcessInstance h : items) {
             ProcessDefinitionCache.Meta pd = pdCache.get(h.getProcessDefinitionId());
@@ -246,6 +268,9 @@ public class FlowInstanceService {
             m.put("status",      h.getEndTime() != null
                     ? (h.getDeleteReason() != null ? "terminated" : "completed")
                     : "running");
+            // 当前步骤：进行中=活动节点名（多任务顿号拼接），已完成/已终止=已结束
+            m.put("currentNode", h.getEndTime() != null ? null
+                    : currentNodeByInstance.getOrDefault(h.getId(), null));
             out.add(m);
         }
         return new PageResp<>(total, page, pageSize, out);

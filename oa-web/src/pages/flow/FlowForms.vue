@@ -6,7 +6,7 @@
           表单管理
         </h2>
         <p class="page-subtitle">
-          流程动态表单(JSON Schema)清单;一个 formKey 对应一套申请表，可多版本，激活版本即对外生效
+          流程动态表单清单；一套表单标识对应一份申请表，可多版本，激活版本即对外生效
         </p>
       </div>
       <div class="hd-actions">
@@ -38,7 +38,7 @@
         <div class="grow" />
         <el-input
           v-model="kw"
-          placeholder="按 formKey 筛选"
+          placeholder="按表单标识筛选"
           clearable
           :prefix-icon="Search"
           style="width:220px"
@@ -55,7 +55,7 @@
           label="#"
         />
         <el-table-column
-          label="formKey"
+          label="表单标识"
           prop="formKey"
           min-width="180"
         >

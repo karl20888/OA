@@ -124,7 +124,7 @@
           >
             <el-table-column
               prop="sku"
-              label="SKU"
+              label="物料编号"
               width="120"
             />
             <el-table-column
@@ -665,7 +665,7 @@
         label-width="80px"
       >
         <el-form-item
-          label="SKU"
+          label="物料编号"
           required
         >
           <el-input v-model="sForm.sku" />
