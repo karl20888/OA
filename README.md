@@ -3,7 +3,7 @@
 > 混合架构：**Rust 主体** + **Java 流程子服务** + **Vue 3 前端**
 > 当前状态：**v0.6**（413/0 smoke 全过 · 主线 + 安全加固 + MySQL 真机验证 · **需求 28 项细节全部补全**，见 [docs/需求28项补全说明.md](docs/需求28项补全说明.md)）
 
-[![smoke](https://img.shields.io/badge/smoke-381%2F0-brightgreen)](#)
+[![smoke](https://img.shields.io/badge/smoke-413%2F0-brightgreen)](#)
 [![W11](https://img.shields.io/badge/W11-就绪-brightgreen)](docs/上线前清单.md)
 [![docs](https://img.shields.io/badge/docs-35-blue)](docs/)
 
@@ -49,7 +49,7 @@
 
 ```bash
 ./scripts/oa-dev.sh start            # 起 Rust + Java + Vue 三服务
-./scripts/oa-dev.sh smoke            # 端到端冒烟（379 项断言）
+./scripts/oa-dev.sh smoke            # 端到端冒烟（413 项断言）
 ./scripts/oa-dev.sh status           # 端口 + 健康探测
 ./scripts/oa-dev.sh logs flow        # tail 日志
 ./scripts/oa-dev.sh stop             # 停
@@ -128,7 +128,7 @@ kubectl apply -f k8s/                # K8s 部署
 
 ---
 
-## 📊 smoke 概览（379 项）
+## 📊 smoke 概览（413 项）
 
 | 段 | 内容 | 数量 |
 |---|---|---|
