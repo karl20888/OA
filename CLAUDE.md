@@ -51,7 +51,7 @@
 - 配置环境变量覆盖:`OA_DEPLOY_HOST`(默认 192.168.110.70)/`OA_DEPLOY_USER`(tighnari)/`OA_WEB_PORT`(8090);compose 端口已参数化 `${OA_WEB_PORT:-8088}`。
 - 鉴权不写死(gitleaks 安全):优先 SSH 免密 → 否则 `SSHPASS`/`scripts/.deploy.env`(gitignore) → 否则交互提示。
 - 隔离纪律:独立项目名 `tianxing-oa`+独立端口,绝不动共享机上他人容器、不跑全局 prune。
-- **当前实例**:http://192.168.110.70:8090/ (admin/Admin@123456,SQLite)。
+- **当前实例**:http://192.168.110.70:8090/ (admin/Admin@123456,**MySQL 8.0** 生产库,有真实数据)。⚠ **远端跑 MySQL,部署 oa-server 必须带 `OA_DB_BACKEND=mysql`**(默认 sqlite 版连 `mysql://` 会崩);已在 `scripts/.deploy.env`(gitignore)固化该开关 + 本机配了部署专用免密 key(`~/.ssh/id_oa_deploy`),故直接 `./scripts/oa-deploy.sh deploy` 即可(免密 + 自动 MySQL 后端)。跨版本上线若 oa-server 报 `migration ... has been modified`(迁移文本漂移)或需建新表,sqlx 会自动跑增量迁移;**升级前务必先 mysqldump 备份**,漂移的 checksum 经确认 schema 无害后可 `UPDATE _sqlx_migrations SET checksum=0x<本地文件sha384> WHERE version=...` 对齐放行。
 
 ## 各模块技术栈 / 端口 / 命令
 
