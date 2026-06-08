@@ -440,10 +440,8 @@ fn validate_transfer(cur: &str, action: &str, has_user: bool) -> AppResult<()> {
                 return Err(AppError::Business("维修中的资产不可调拨".into()));
             }
         }
-        "repair" => {
-            if cur == "repair" {
-                return Err(AppError::Business("资产已在维修中".into()));
-            }
+        "repair" if cur == "repair" => {
+            return Err(AppError::Business("资产已在维修中".into()));
         }
         // scrap：已过 scrapped/lost 守卫，任意在用状态均可报废；未知 action 交由下方 match 兜底 BadRequest
         _ => {}

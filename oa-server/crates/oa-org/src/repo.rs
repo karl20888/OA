@@ -1154,13 +1154,16 @@ pub async fn users_names_by_ids(
 
 // ───── 人员调动（P2-B / 需求3.2 item7）─────
 
+/// `user_transfer_base` 的原始查询行：(dept_id, dept_name, nickname, real_name)。
+type TransferBaseRow = (Option<i64>, Option<String>, Option<String>, Option<String>);
+
 /// 取用户当前的 (dept_id, dept_name, 展示名)。用户不存在/已删返回 None。
 /// 展示名取 nickname / real_name 择一非空（与 user_display_name 同口径）。
 pub async fn user_transfer_base(
     pool: &DbPool,
     user_id: i64,
 ) -> AppResult<Option<(Option<i64>, Option<String>, Option<String>)>> {
-    let row: Option<(Option<i64>, Option<String>, Option<String>, Option<String>)> =
+    let row: Option<TransferBaseRow> =
         sqlx::query_as(
             "SELECT dept_id, dept_name, nickname, real_name
              FROM sys_user WHERE id = ? AND deleted_at IS NULL",

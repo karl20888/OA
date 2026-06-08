@@ -493,6 +493,9 @@ async fn expiring_contracts(
     Ok(ApiResponse::ok(rows))
 }
 
+/// `remind_expiring_contracts` 的查询行：(合同id, 员工登录user_id, 员工名, 合同号, 到期日)。
+type ExpiringContractRow = (i64, Option<i64>, Option<String>, Option<String>, Option<String>);
+
 /// 合同到期提醒（P3-F2 / item12）：扫描 90 天内到期的在期合同，给关联员工的登录账号
 /// 发站内通知（按 合同+员工 去重，避免重复提醒刷屏）。返回本次新发提醒数。
 async fn remind_expiring_contracts(
@@ -501,13 +504,7 @@ async fn remind_expiring_contracts(
 ) -> AppResult<ApiResponse<serde_json::Value>> {
     oa_org::ensure_perm(&st.pool, u.user_id, "hr.contract.view").await?;
     // 关联 hr_employee 取员工登录账号 user_id（无账号者跳过，无法定向通知）。
-    let rows: Vec<(
-        i64,
-        Option<i64>,
-        Option<String>,
-        Option<String>,
-        Option<String>,
-    )> = sqlx::query_as(&format!(
+    let rows: Vec<ExpiringContractRow> = sqlx::query_as(&format!(
         "SELECT c.id, e.user_id, c.emp_name, c.contract_no, c.end_date
              FROM hr_contract c LEFT JOIN hr_employee e ON c.employee_id = e.id
              WHERE c.status = 'active' AND c.end_date IS NOT NULL
