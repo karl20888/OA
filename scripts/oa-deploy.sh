@@ -144,7 +144,7 @@ _sync_code(){
   RSYNC --delete \
     --exclude='target/' --exclude='node_modules/' --exclude='dist/' --exclude='.vite/' \
     --exclude='.git/' --exclude='*.log' --exclude='oa-server/data/' --exclude='.deploy/' \
-    --exclude='.env' \
+    --exclude='.env' --exclude='backups/' --exclude='.omc/' \
     "$ROOT/" "$USER_@$HOST:$RDIR/"
 }
 
